@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.8 — board activity notices
+
+- Hide the notice when the selected workbench has no recent member activity or synchronization issue.
+- Show the member and time for a start, stop or successful history read. Clear routine activity after two minutes and show the reason for a failed read.
+- Clear the previous board’s notice when switching boards.
+
 ## 0.5.7 — session binding and automatic history
 
 - Restore the workbench identified by the opened card and ignore late responses that would replace a more recent selection.

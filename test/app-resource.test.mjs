@@ -131,6 +131,81 @@ function mountPanel(html, respond) {
   return {ids, notify: (method, params) => deliver({method, params})};
 }
 
+test('the panel notice follows current board member activity and history reads', async t => {
+  const c = fixture(t); await initialize(c);
+  const createBoard = async (title, sessionId) => {
+    const response = await c.request('tools/call', {name:'team_create_board', arguments:{title, sessionId}});
+    const board = response.result.structuredContent.board;
+    board.nativeHistorySync = {enabled:true, rootThreadId:board.rootSessionId};
+    return board;
+  };
+  const first = await createBoard('Active board', '00000000-0000-4000-8000-000000009010');
+  const second = await createBoard('Quiet board', '00000000-0000-4000-8000-000000009011');
+  const boards = [first, second].map(({id, title}) => ({id, title}));
+  const html = (await resource(c)).result.contents[0].text;
+  let selected = first, journalState = 'waiting-for-callback';
+  const {ids} = mountPanel(html, (message, reply) => {
+    if (message.method === 'ui/initialize') return reply({hostCapabilities:{serverTools:{}}});
+    if (message.params.name === 'team_panel') selected = [first, second].find(b => b.id === message.params.arguments.boardId) ?? null;
+    reply({structuredContent:structuredClone({boards, board:selected, nativeAutoHistory:{available:true, enabled:!!selected},
+      nativeEvents:{enabled:true, state:journalState, applied:0}})});
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ids['auto-history'].textContent, '自动同步对话：开');
+  const notice = ids.notice;
+  assert.equal(notice.hidden, true, 'a bound board awaiting its first callback is quiet');
+  journalState = 'connected-to-local-hook-journal';
+  await ids.refresh.onclick();
+  assert.equal(notice.hidden, true, 'a shared journal alone is not this board’s member activity');
+
+  const now = Date.now();
+  const ago = seconds => new Date(now - seconds * 1000).toISOString();
+  const member = {id:'notice-member', name:'回归测试成员', role:'member', parentId:'lead', relation:'session_association',
+    source:'hook', nativeId:'00000000-0000-4000-8000-000000009012'};
+  first.members.push(member);
+  const historyScope = {nativeId:member.nativeId, rootThreadId:first.rootSessionId, bindingGeneration:first.bindingGeneration ?? 0};
+  const refreshMember = async () => { first.revision++; await ids.refresh.onclick(); };
+  const expectMemberNotice = pattern => {
+    assert.equal(notice.hidden, false);
+    assert(notice.textContent.includes(member.name), notice.textContent);
+    assert.match(notice.textContent, pattern);
+  };
+  member.nativeHistoryRead = {...historyScope, status:'succeeded', readAt:ago(180)};
+  await refreshMember();
+  assert.equal(notice.hidden, true, 'an old completed read is quiet');
+
+  for (const [event, state, status, seconds, pattern] of [
+    ['SubagentStart', 'running', 'start_observed', 4, /开始|启动/],
+    ['SubagentStop', 'idle', 'stop_observed', 3, /结束|停止/]
+  ]) {
+    const observedAt = ago(seconds);
+    member.status = status;
+    member.nativeLifecycle = {event, observedAt, turnId:'notice-turn'};
+    member.runtimeObservation = {source:'native-command-hook', sourceThreadId:first.rootSessionId, state, evidence:event, observedAt, turnId:'notice-turn'};
+    first.events.push({at:observedAt, kind:'native_lifecycle', detail:`${member.id}: ${event}`});
+    await refreshMember();
+    expectMemberNotice(pattern);
+  }
+  member.nativeHistoryRead = {...historyScope, status:'succeeded', readAt:ago(2)};
+  await refreshMember();
+  expectMemberNotice(/已同步|同步成功|同步完成/);
+  const reason = '无法读取此成员的回合记录';
+  member.nativeHistoryRead = {...member.nativeHistoryRead, status:'failed', attemptedAt:ago(1), reason};
+  await refreshMember();
+  expectMemberNotice(/失败/);
+  assert(notice.textContent.includes(reason), notice.textContent);
+
+  const select = value => ids['board-select'].onchange({target:{value}});
+  await select(second.id);
+  assert.equal(ids['board-title'].textContent, second.title);
+  assert.equal(notice.hidden, true, 'switching to a quiet board clears the previous failure');
+  await select(first.id);
+  expectMemberNotice(/失败/);
+  await select('');
+  assert.equal(ids.workspace.hidden, true);
+  assert.equal(notice.hidden, true, 'leaving the board clears its member notice');
+});
+
 test('a reopened card restores its explicit board and late replies cannot undo a local selection', async t => {
   const c = fixture(t); await initialize(c);
   const tool = async (name, args) => (await c.request('tools/call', {name, arguments:args})).result;
@@ -180,7 +255,7 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   const c = fixture(t,{automaticHistory:true}); await initialize(c);
   const discovery = (await c.request('tools/list')).result.tools.find(tool => tool.name === 'team_panel');
   const uri = discovery._meta.ui.resourceUri;
-  assert.equal(uri, 'ui://team-workbench/panel/0.5.7');
+  assert.equal(uri, 'ui://team-workbench/panel/0.5.8');
   const legacy = await resource(c);
   assert.equal(legacy.result.contents[0].uri, 'ui://team-workbench/panel');
   const session = {'openai/session':'fixture-anonymous-panel-session'};

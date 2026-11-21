@@ -4,7 +4,7 @@ A local MCP workbench for native Codex collaborators, inspired by DeepSeek Harne
 Tasks, lifecycle observations, exact parent relationships and source-labeled records
 share one conversation panel.
 
-**0.5.7 修复了重开卡片后选错工作台、自动同步选择丢失，以及部分子代理无法关联的问题。**
+**0.5.8 的工作台在空闲时收起提示栏。有成员活动时显示成员名、时间和同步结果，读取失败时显示原因。**
 
 - 画布支持缩放、适应、100% 复位与拖动平移；刷新保留视图。
 - 圆形、方形与菱形区分普通成员、工作流分组和 Hook 来源观察。

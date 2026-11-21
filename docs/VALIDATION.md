@@ -1,5 +1,7 @@
 # Validation
 
+The 0.5.8 Windows run passed 154 tests and skipped two Linux-only tests. Panel resource tests cover idle, activity, synchronization failure, and board switching.
+
 The 0.5.7 Windows run passed 153 tests and skipped two Linux-only tests. It covers persistent sync consent, session binding and card reopening.
 
 The 0.5.6 isolated Node 24 Linux suite had 145

@@ -16,18 +16,52 @@
   const time = stamp => new Date(stamp).toLocaleString('zh-CN', { hour12: false });
   function showError(error) { $('error').hidden = false; $('error').textContent = error.message; }
   function clearError() { $('error').hidden = true; }
+  function showNotice(message) {
+    const notice = $('notice');
+    if (notice.textContent !== message) notice.textContent = message;
+    notice.hidden = !message;
+  }
+  function boardNotice(board) {
+    if (!board) return '';
+    const pending = board.syncInitialization?.requested;
+    if (!board.rootSessionId) return pending ? '已保存自动同步设置。点「关联会话标识」填写主会话 ID 后即可继续。' : '';
+    const automatic = board.nativeHistorySync?.enabled && board.nativeHistorySync.rootThreadId === board.rootSessionId;
+    if ((pending || automatic) && state.nativeAutoHistory?.available === false) {
+      return `已保存自动同步设置，暂时无法读取对话。${state.nativeAutoHistory.reason || '可稍后刷新。'}`;
+    }
+    if (state.nativeEvents?.state === 'error-reading-local-hook-journal') return '读取子代理活动失败。点「刷新」重试。';
+
+    let latest = null, failure = null;
+    function activity(stamp, message) {
+      const at = Date.parse(stamp);
+      if (!Number.isFinite(at) || (latest && at < latest.at)) return;
+      latest = { at, message };
+    }
+    for (const member of board.members) {
+      if (member.id === 'lead' || member.historyOnly) continue;
+      const event = member.nativeLifecycle;
+      if (event?.event === 'SubagentStart' || event?.event === 'PreModelRequest') {
+        activity(event.observedAt, `${member.name} 开始处理任务。`);
+      } else if (event?.event === 'SubagentStop') {
+        activity(event.observedAt, `${member.name} 已结束这一轮对话。`);
+      }
+      const read = member.nativeHistoryRead;
+      if (!read || (read.rootThreadId && read.rootThreadId !== board.rootSessionId)) continue;
+      if (read.status === 'succeeded') {
+        activity(read.readAt, `${member.name} 的对话已同步，可在成员详情中查看。`);
+      } else if (read.status === 'failed' && (!failure || Date.parse(read.attemptedAt) > failure.at)) {
+        failure = {at: Date.parse(read.attemptedAt), message: `${member.name} 的对话同步失败。${read.reason || '打开成员详情查看读取结果。'}`};
+      }
+    }
+    if (failure) return failure.message;
+    if (!latest || Date.now() - latest.at > 120000) return '';
+    return `${new Date(latest.at).toLocaleTimeString('zh-CN', {hour12:false})} · ${latest.message}`;
+  }
   function apply(result) {
     if (result.board && state.board?.id === result.board.id && state.board.revision > result.board.revision) return;
-    if(result.nativeAutoHistory)state.nativeAutoHistory=result.nativeAutoHistory;
-    if (result.nativeEvents) {
-      state.nativeEvents = result.nativeEvents;
-      if (result.nativeEvents.enabled) $('notice').textContent = ({
-        'connected-to-local-hook-journal': '原生生命周期已接入：自动接收开始和停止事件；停止不等于任务成功，续接能力需另行确认。',
-        'waiting-for-callback': '正在等待指定会话的原生子代理回调。',
-        'error-reading-local-hook-journal': '原生事件读取失败；保留已保存记录。',
-        'unbound-or-archived': '请先关联当前原生会话，再接收生命周期事件。'
-      })[result.nativeEvents.state] ?? '原生生命周期状态待确认。';
-    }
+    const sameBoard = result.board && result.board.id === state.board?.id;
+    state.nativeEvents = result.nativeEvents ?? (sameBoard ? state.nativeEvents : null);
+    state.nativeAutoHistory = result.nativeAutoHistory ?? (sameBoard ? state.nativeAutoHistory : null);
     state.boards = result.boards ?? state.boards;
     state.archivedBoards = result.archivedBoards ?? state.archivedBoards;
     state.board = result.board ?? null;
@@ -99,6 +133,7 @@
     $('welcome').hidden = !!b;
     $('workspace').hidden = !b;
     $('welcome-create').textContent = state.boards.length ? '创建新工作台 ↗' : '创建第一个工作台 ↗';
+    showNotice(boardNotice(b));
     if (!b) return;
     $('board-title').textContent = b.title;
     const identity=b.members.find(m=>m.id==='lead')?.nativeIdentity;
@@ -112,7 +147,6 @@
     $('auto-history').setAttribute('aria-pressed', String(Boolean(automatic)));
     $('auto-history').setAttribute('data-sync-state', automatic ? (state.nativeAutoHistory?.available ? 'enabled' : 'unavailable') : pending ? 'pending' : 'disabled');
     $('auto-history').title=!b.rootSessionId?'可先保存自动同步选择，取得当前主会话标识后完成关联。':state.nativeAutoHistory?.available?'启用后由插件后台按回合停止事件直接同步，无需主代理回读。':`可先保存选择，等待读取条件就绪。${state.nativeAutoHistory?.reason ?? ''}`;
-    if(pending)$('notice').textContent=b.rootSessionId?'已保存自动同步选择，等待宿主同步条件就绪。':'已选择自动同步，等待主代理登记当前会话身份后自动关联并启用。';
     $('stat-total').textContent = b.tasks.length;
     $('stat-active').textContent = b.tasks.filter(t => t.status === 'in_progress').length;
     $('stat-done').textContent = b.tasks.filter(t => t.status === 'completed').length;
@@ -402,10 +436,7 @@
     try {
       await bridge.connect();
       $('connection').setAttribute('data-state', bridge.preview ? 'preview' : 'ready');
-      $('connection').textContent = bridge.preview ? '本地预览 · 0.5.7 · 未连接宿主' : '插件协议已连接 · 0.5.7';
-      $('notice').textContent = bridge.preview
-        ? '本地可用版本：任务会真实保存。原生代理尚未连接；成员状态显示记录来源。'
-        : '点击团队节点查看会话绑定、已同步内容、实际状态来源及可用操作。工作流与层级以登记记录为准。';
+      $('connection').textContent = bridge.preview ? '本地预览 · 0.5.8 · 未连接宿主' : '插件协议已连接 · 0.5.8';
       await refresh();
       if (!bridge.preview && /chatgpt|codex/i.test(bridge.hostInfo?.name ?? '')) {
         const parts = (bridge.hostInfo.version ?? '').split('.').map(Number), minimum = [26, 928, 20710];
@@ -415,6 +446,6 @@
           if (older) showError(new Error('此桌面版本低于 Extensions 建议版本 26.928.20710，请更新后验证会话面板功能。'));
         }
       }
-    } catch (e) { $('connection').setAttribute('data-state', 'unavailable'); $('connection').textContent = '尚未连接'; $('notice').textContent = '连接未完成。工作台不会显示模拟团队。'; showError(e); }
+    } catch (e) { $('connection').setAttribute('data-state', 'unavailable'); $('connection').textContent = '尚未连接'; showNotice('无法连接工作台。'); showError(e); }
   })();
 })();

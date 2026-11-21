@@ -1,7 +1,13 @@
-# UI and canvas (0.5.7)
+# UI and canvas (0.5.8)
 
 The interface is implemented in the existing plain JavaScript and CSS. It adds no
 React runtime, package dependency or external resource request.
+
+## Board activity
+
+An idle, bound workbench hides its status banner. Recent starts, stops and successful
+reads show the member and time for two minutes. A failed read shows its reason until
+it is resolved. Activity from another board does not appear in this banner.
 
 ## Canvas
 
@@ -26,8 +32,8 @@ these effects. Long references remain available in tooltips and node details.
 
 ## Update and cache behavior
 
-This release names the UI resource `ui://team-workbench/panel/0.5.7` and declares
-`TEAM_WORKBENCH_UI_REVISION=0.5.7` in the plugin's MCP definitions. Older UI resource
+This release names the UI resource `ui://team-workbench/panel/0.5.8` and declares
+`TEAM_WORKBENCH_UI_REVISION=0.5.8` in the plugin's MCP definitions. Older UI resource
 aliases remain supported. The MCP process keeps its startup UI to survive cache
 pruning, so an existing connection can retain an old interface after files change.
 A normal host plugin refresh must reload its component definitions and MCP
