@@ -1,5 +1,14 @@
 # Validation
 
+The 0.5.9 Windows isolated-copy run passed the source check and all 167 tests
+(165 passed, two Linux-only checks skipped, zero failures). New plan-fidelity
+coverage verifies approved decision persistence, rejected approaches and their
+reasons, complete task/criterion mapping before dispatch, frozen execution
+snapshots, parent-scope limits, continuation inheritance, immutable completed-
+task evidence and evidence-gated acceptance.
+The MCP panel DOM harness passed; this does not claim the plugin was installed or
+visually accepted in the desktop client.
+
 The 0.5.8 Windows run passed 154 tests and skipped two Linux-only tests. Panel resource tests cover idle, activity, synchronization failure, and board switching.
 
 The 0.5.7 Windows run passed 153 tests and skipped two Linux-only tests. It covers persistent sync consent, session binding and card reopening.

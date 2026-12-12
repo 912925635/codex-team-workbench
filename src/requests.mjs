@@ -11,11 +11,20 @@ export function getRequest(store, input) {
     'HISTORICAL_BINDING','Do not process a historical request under another conversation binding');
   const parent=board.members.find(m=>m.id===(execution?request.parentMemberId:board.members.find(m=>m.id===request.memberId)?.parentId));
   const target=execution?null:board.members.find(m=>m.id===request.memberId && !m.historyOnly);
+  const sourceRun=execution?request:request.continuationOfRunId
+    ? board.runs.find(run=>run.id===request.continuationOfRunId && run.taskId===request.taskId) : null;
+  const scopeSnapshot=execution?request.scopeSnapshot:request.scopeSnapshot ?? sourceRun?.scopeSnapshot ?? null;
+  const liveTask=sourceRun?board.tasks.find(t=>t.id===sourceRun.taskId):null;
   if(!execution)requireValue(target?.nativeId===request.nativeId,'ACTION_TARGET_CHANGED','The requested member thread has changed');
-  const task=execution?board.tasks.find(t=>t.id===request.taskId):null;
   return {board:{id:board.id,rootSessionId:board.rootSessionId,bindingGeneration:board.bindingGeneration ?? 0,revision:board.revision},
     backendSync:{directHistoryAvailable:!!store.nativeHistoryReader,automaticHistoryEnabled:!!board.nativeHistorySync?.enabled && board.nativeHistorySync.rootThreadId===board.rootSessionId,nativeJournalConfigured:!!store.nativeEventJournal},
     request, parent:parent?{id:parent.id,nativeId:parent.nativeId,runtimeRef:parent.runtimeRef ?? null}:null,
-    ...(task?{task:{id:task.id,title:task.title,revision:task.revision,status:task.status,ready:task.ready}}:{}),
+    ...(sourceRun?{task:{id:liveTask?.id ?? sourceRun.taskId,title:scopeSnapshot?.title ?? liveTask?.title ?? '',
+      description:scopeSnapshot?.description ?? liveTask?.description ?? '',
+      decisionIds:scopeSnapshot?.decisionIds ?? liveTask?.decisionIds ?? [],
+      acceptanceScope:scopeSnapshot?.acceptanceScope ?? liveTask?.acceptanceScope ?? [],
+      planVersion:scopeSnapshot?.planVersion ?? liveTask?.planVersion ?? null,
+      revision:scopeSnapshot?.taskRevision ?? liveTask?.revision ?? null,status:liveTask?.status ?? 'deleted',ready:liveTask?.ready ?? false,
+      scopeSnapshot}}:{}),
     ...(target?{target:{id:target.id,nativeId:target.nativeId,runtimeRef:target.runtimeRef,runtimeObservation:target.runtimeObservation ?? null,runtimeFresh:target.runtimeFresh}}:{})};
 }

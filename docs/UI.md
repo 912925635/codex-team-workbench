@@ -1,4 +1,4 @@
-# UI and canvas (0.5.8)
+# UI and canvas (0.5.9)
 
 The interface is implemented in the existing plain JavaScript and CSS. It adds no
 React runtime, package dependency or external resource request.
@@ -30,10 +30,23 @@ Activity cards use saved events and play an entry effect only for new records;
 first load and unchanged refresh do not replay it. Reduced-motion settings disable
 these effects. Long references remain available in tooltips and node details.
 
+## Approved plans and task coverage
+
+New workbenches select approved-plan-required mode by default. In this mode, task
+creation and execution stay blocked until the plan is registered. Users can
+uncheck the option when creating an intentionally freeform task board.
+
+The panel displays each approved decision, its preservation and forbidden rules,
+rejected approaches with their reasons, and the criterion IDs assigned to
+current-version tasks. Plan-linked tasks select
+exact criterion IDs. Their execution requests freeze the decision and criterion
+text; a continuation carries the source run's same snapshot. Task completion and
+overall plan acceptance display separately.
+
 ## Update and cache behavior
 
-This release names the UI resource `ui://team-workbench/panel/0.5.8` and declares
-`TEAM_WORKBENCH_UI_REVISION=0.5.8` in the plugin's MCP definitions. Older UI resource
+This release names the UI resource `ui://team-workbench/panel/0.5.9` and declares
+`TEAM_WORKBENCH_UI_REVISION=0.5.9` in the plugin's MCP definitions. Older UI resource
 aliases remain supported. The MCP process keeps its startup UI to survive cache
 pruning, so an existing connection can retain an old interface after files change.
 A normal host plugin refresh must reload its component definitions and MCP

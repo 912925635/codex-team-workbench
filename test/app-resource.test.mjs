@@ -123,9 +123,9 @@ function mountPanel(html, respond) {
   window.parent = {postMessage(message) { if (message.id) respond(message, result => deliver({id:message.id, result})); }};
   const context = { document, window, Option: class extends Element { constructor(text, value) { super('option', text); this.value = value; } },
     setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, console, FormData: class {
-      constructor(form) {const all=n=>[n,...n.children.flatMap(all)];this.values=new Map(all(form).filter(n=>n.name && (n.type!=='checkbox'||n.checked)).map(n=>[n.name,n.type==='checkbox'?'on':n.value]));}
-      get(name) {return this.values.get(name) ?? null;}
-      getAll(name) {return this.values.has(name)?[this.values.get(name)]:[];}
+      constructor(form) {const all=n=>[n,...n.children.flatMap(all)];this.values=new Map();for(const n of all(form).filter(n=>n.name&&(n.type!=='checkbox'||n.checked))){if(!this.values.has(n.name))this.values.set(n.name,[]);this.values.get(n.name).push(n.type==='checkbox'?(n.value??'on'):n.value);}}
+      get(name) {return this.values.get(name)?.[0] ?? null;}
+      getAll(name) {return this.values.get(name) ?? [];}
     } };
   vm.runInNewContext(scripts[0], context, { filename: 'actual-mcp-resource.js', timeout: 1000 });
   return {ids, notify: (method, params) => deliver({method, params})};
@@ -255,7 +255,7 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   const c = fixture(t,{automaticHistory:true}); await initialize(c);
   const discovery = (await c.request('tools/list')).result.tools.find(tool => tool.name === 'team_panel');
   const uri = discovery._meta.ui.resourceUri;
-  assert.equal(uri, 'ui://team-workbench/panel/0.5.8');
+  assert.equal(uri, 'ui://team-workbench/panel/0.5.9');
   const legacy = await resource(c);
   assert.equal(legacy.result.contents[0].uri, 'ui://team-workbench/panel');
   const session = {'openai/session':'fixture-anonymous-panel-session'};
@@ -331,7 +331,7 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   assert.equal(methods.filter(m=>m==='ui/message').length,1,'Only the explicit execution button sends one compact request');
   saved=(await c.request('tools/call',{name:'team_snapshot',arguments:{boardId:board.id}})).result.structuredContent.board;
   assert.equal(saved.runs.filter(r=>r.taskId===target.id).length,1);
-  assert.equal(saved.runs.find(r=>r.taskId===target.id).instructions,'PRIVATE_TASK_INSTRUCTIONS_FIXTURE');
+  assert.equal(saved.runs.find(r=>r.taskId===target.id).scopeSnapshot.description,'PRIVATE_TASK_INSTRUCTIONS_FIXTURE');
   ids['close-detail'].onclick();
 
   ids['bind-session'].onclick();
@@ -369,8 +369,29 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   assert.equal(ids['auto-history'].textContent,'自动同步对话：关');
   const created=(await c.request('tools/call',{name:'team_snapshot',arguments:{boardId:ids['board-select'].value}})).result.structuredContent.board;
   assert.equal(created.rootSessionId,null);assert.equal(created.syncInitialization.requested,false);
+  assert.equal(created.planRequired,true,'new UI workbenches require an approved plan by default');
   ids['auto-history'].onclick();fieldByName('confirmed').checked=true;await submit();
   assert.equal(ids['auto-history'].textContent,'自动同步对话：待关联');
   await ids['refresh'].onclick();assert.equal(ids['auto-history'].textContent,'自动同步对话：待关联');
+  assert.equal(ids.connection.textContent,'插件协议已连接 · 0.5.9');
+  const current=(await c.request('tools/call',{name:'team_snapshot',arguments:{boardId:created.id}})).result.structuredContent.board;
+  await c.request('tools/call',{name:'team_set_plan',arguments:{boardId:created.id,expectedRevision:current.revision,
+    expectedPlanVersion:0,title:'Confirmed UI plan',source:'Current conversation fixture',
+    approvalEvidence:'User approved the exact fixture decisions.',confirmed:true,
+    decisions:[{id:'D1',instruction:'Preserve the approved paragraphs exactly.',preserve:['Paragraph 1 stays verbatim.'],
+      forbidden:['Do not rewrite the whole section.'],
+      rejected:[{approach:'Rewrite the whole section.',reason:'The approved change applies only to paragraph 1.'}],
+      acceptance:[{id:'C1',text:'The diff confirms paragraph 1 is unchanged.'}]}]}});
+  await ids.refresh.onclick();
+  assert(ids['plan-content'].textContent.includes('Paragraph 1 stays verbatim.'));
+  assert(ids['plan-content'].textContent.includes('The approved change applies only to paragraph 1.'));
+  ids['new-task'].onclick();fieldByName('title').value='Preserve paragraph one';fieldByName('description').value='Review the exact diff and report only the linked check.';
+  const criterion=walk(ids['editor-fields']).find(node=>node.name==='acceptanceRefs');
+  assert(criterion);criterion.checked=true;await submit();
+  assert.equal(ids.editor.open,false,ids['form-error'].textContent);
+  const planned=(await c.request('tools/call',{name:'team_snapshot',arguments:{boardId:created.id}})).result.structuredContent.board;
+  assert.deepEqual(planned.tasks[0].decisionIds,['D1']);
+  assert.deepEqual(planned.tasks[0].acceptanceScope,[{decisionId:'D1',criterionIds:['C1']}]);
+  assert(ids['plan-content'].textContent.includes('task-1'));
   assert.equal(methods.filter(m=>m==='ui/message').length,1,'Creation and initialization never send an implicit main-chat message');
 });

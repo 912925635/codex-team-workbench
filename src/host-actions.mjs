@@ -16,16 +16,21 @@ export function requestHostAction(store, input) {
     requireValue(!b.archivedAt && m && isThreadId(m.nativeId), 'EXACT_TARGET_REQUIRED', 'Select a current member with an exact native UUID');
     requireValue(!input.expectedNativeId || input.expectedNativeId===m.nativeId, 'ACTION_TARGET_CHANGED', 'The selected native target changed; refresh before requesting');
     requireValue(!b.hostActions?.some(a => a.memberId === m.id && a.kind === input.kind && ['requested','sent'].includes(a.status)), 'ACTION_PENDING', 'This member already has a pending request');
+    let sourceRun=null;
     if (input.kind === 'resume') {
       const parent = b.members.find(p => p.id === m.parentId && !p.historyOnly);
       requireValue(hasFreshContinuation(m, parent) || hasVerifiedParent(m, parent, b),
         'RESUME_NOT_VERIFIED', 'An exact spawning parent/path is required before asking that parent to verify native continuation');
       text(input.instructions, 'instructions', 16384);
+      sourceRun=(b.runs??[]).find(run=>run.id===m.executionRunId && run.memberId===m.id) ?? null;
+      if(b.planVersions?.length)requireValue(sourceRun?.scopeSnapshot?.planVersion,'PLAN_SCOPE_UNAVAILABLE','This agent has no exact frozen approved-plan scope to continue');
     }
     b.hostActions ??= [];requireValue(b.hostActions.length < 500, 'ACTION_LIMIT', 'Maximum 500 host action receipts');
     action = { id: `host-${randomUUID()}`, kind: input.kind, memberId: m.id, nativeId: m.nativeId,
       rootSessionId: b.rootSessionId, runtimeRef: m.runtimeRef ?? null, status: 'requested', revision: 1,
       parentThreadId: b.members.find(p => p.id === m.parentId)?.nativeId ?? null,
+      continuationOfRunId:sourceRun?.id ?? null,taskId:sourceRun?.taskId ?? null,
+      scopeSnapshot:sourceRun?.scopeSnapshot ? structuredClone(sourceRun.scopeSnapshot) : null,
       instructions: input.kind === 'resume' ? input.instructions : null, createdAt: new Date().toISOString(),
       requiresCapabilityCheck: input.kind === 'resume',
       verification: 'host-result-not-yet-reported', result: null };

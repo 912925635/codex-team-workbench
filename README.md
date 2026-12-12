@@ -4,7 +4,7 @@ A local MCP workbench for native Codex collaborators, inspired by DeepSeek Harne
 Tasks, lifecycle observations, exact parent relationships and source-labeled records
 share one conversation panel.
 
-**0.5.8 的工作台在空闲时收起提示栏。有成员活动时显示成员名、时间和同步结果，读取失败时显示原因。**
+**0.5.9 的工作台先保存已收敛方案，包括保留项、禁止项、被否决做法及原因，再按批准决策和验收点建立任务；每次派发与续接都会保留冻结的原始范围。**
 
 - 画布支持缩放、适应、100% 复位与拖动平移；刷新保留视图。
 - 圆形、方形与菱形区分普通成员、工作流分组和 Hook 来源观察。

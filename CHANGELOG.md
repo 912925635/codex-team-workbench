@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.9 — approved-plan fidelity and scoped execution
+
+- Store agreed decisions as versioned plan records with explicit preservation,
+  forbidden-operation, rejected-approach reasons and stable acceptance-criterion
+  entries.
+- Allow agreed-plan workbenches to require a registered plan before tasks or
+  executions; plan registration enables this guard automatically.
+- Require plan-linked tasks to reference exact decisions and criterion IDs.
+  Show approved decisions and criterion coverage in the panel.
+- Freeze plan, task scope and criterion text into each execution request.
+  Prevent task-scope edits after any run and require confirmation plus a change
+  record for edits before dispatch.
+- Block dispatch until every criterion in the active plan is mapped to a current
+  task. Prevent edits to completed plan tasks until reopened, and archive the
+  prior acceptance evidence when reopening.
+- Prevent nested agents from adding decisions or criteria outside their exact
+  active parent run. Carry the originating scope into explicit continuations.
+- Require criterion-by-criterion passing evidence before task completion and
+  full criterion coverage before accepting the plan.
+
 ## 0.5.8 — board activity notices
 
 - Hide the notice when the selected workbench has no recent member activity or synchronization issue.

@@ -100,5 +100,5 @@ test('spawn receipt reuses an already observed native member and preserves origi
  f.store.transact(f.board.id,b=>b.members.push({id:'native:'+id,nativeId:id,source:'hook',role:'member',name:'Observed',parentId:'lead',relation:'session_association',status:'start_observed',nativeLifecycle:{event:'SubagentStart',observedAt:new Date().toISOString()},runtimeObservation:{state:'running',source:'native-command-hook',observedAt:new Date().toISOString()}}));
  b=f.record(run,'dispatched',{nativeId:id,runtimeRef:'/root/fixture_observed',evidence:'Actual receipt fixture'});
  assert.equal(b.members.filter(m=>m.nativeId===id).length,1);assert.equal(last(b.runs).memberId,'native:'+id);assert.equal(b.tasks[0].ownerId,'native:'+id);
- assert.equal(last(b.runs).instructions,'Original instructions');assert.equal(b.members.find(m=>m.nativeId===id).runtimeObservation.source,'native-command-hook');
+ assert.equal(last(b.runs).scopeSnapshot.description,'Original instructions');assert.equal(b.members.find(m=>m.nativeId===id).runtimeObservation.source,'native-command-hook');
 });

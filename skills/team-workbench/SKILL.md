@@ -1,6 +1,6 @@
 ---
 name: team-workbench
-description: Use when the user wants Team Workbench to execute a task through real native subagents and synchronize task ownership, parent-child references, execution receipts and results, or manage its shared task board.
+description: Use to set up or manage Team Workbench, register an agreed plan, hand work across models or sessions, or track native subagents and results on its board. Ordinary planning or editing without a workbench request does not trigger this skill.
 ---
 
 Use the plugin's MCP tools to keep a persistent shared task board. Opening or
@@ -16,6 +16,8 @@ history reads require no lead response.
    another conversation. For a new workbench, establish the originating main
    conversation's exact UUID from its own trusted host context or an exact public
    read. Pass it as `sessionId` to `team_create_board`, with its source/evidence.
+   When preparing work from already agreed decisions, also pass
+   `planRequired:true` so no task can be added before the plan is saved.
    When the user requests or confirms automatic visible-text synchronization,
    also pass `automaticHistory:true, confirmed:true`: creation completes binding
    and sync together. If identity is not yet available, the same explicit opt-in
@@ -23,7 +25,8 @@ history reads require no lead response.
    conversation's UUID.
 2. Open `team_panel` with the chosen `boardId` when the host supports the view.
    Without a view, all task tools remain usable and return structured data.
-3. Create tasks with concise titles and dependency IDs. A blocked task cannot be
+3. Register the agreed work as described below before scheduling it. Use concise
+   titles for navigation and dependency IDs for ordering. A blocked task cannot be
    claimed or completed. Assignment records responsibility; it does not dispatch
    work or establish native agent identity.
 4. If a real, authorized collaborator already exists, use its explicitly known
@@ -43,8 +46,62 @@ history reads require no lead response.
    revision, and `actorId`, the declared workflow member. On `STALE_REVISION`, read
    again, assess the new state and retry only if the intended action still fits.
    Roles are caller-declared conventions, not authenticated host permissions.
-6. After work completes, mark the task complete and report the outcome in the
+6. After checking the result against the recorded decisions, mark the task complete and report the outcome in the
    conversation. Member reports and task completion are separate facts.
+
+## Preserve the agreed plan through handoff
+
+The workbench is the durable record of decisions already reached. Never redesign,
+compress or paraphrase an agreed plan while creating the board or dividing work.
+Board preparation does not authorize editing the deliverable or starting agents.
+Keep proposals, unresolved questions and rejected alternatives distinct from
+approved decisions.
+
+1. Before creating tasks, recover the latest agreed wording from the authorized
+   conversation or designated source. Preserve exact operations, exceptions,
+   quantities, locations, source versions, material to retain, exclusions and
+   reasons for rejected alternatives. Keep the original comment numbers or assign
+   stable decision IDs. Never invent a missing reason. If evidence is unavailable
+   or decisions conflict, record only what is settled and leave affected work
+   undispatched.
+2. Save the decisions first with `team_set_plan`. Use `expectedPlanVersion:0`
+   for the first plan; include a source identifying the
+   conversation/source file and revision plus `approvalEvidence` that records the
+   user's explicit approval.
+   Each decision needs its exact `instruction`, explicit `preserve` and
+   `forbidden` arrays, `rejected` entries pairing each rejected approach with
+   its reason (use empty arrays when none applies), and `acceptance` entries
+   with stable criterion IDs and exact observable checks. Set
+   `confirmed:true` only when the user has already agreed to this plan or has now
+   approved it. Do not ask the user to repeat settled decisions.
+3. Read back the saved plan before creating tasks. Compare every saved decision
+   with the settled source in both directions. If any instruction, exception,
+   preservation rule, rejection or criterion is missing or changed, amend it
+   through a new explicitly approved plan version before scheduling.
+4. Split only after that check. Each plan-linked `team_create_task` needs a
+   specific operation in `description`, exact `decisionIds`, and
+   `acceptanceScope` mapping each linked decision to the criterion IDs this task
+   owns. Do not rewrite those criteria. Split a decision across tasks by assigning
+   its separate criterion IDs; every approved criterion must be assigned at least
+   once. Dependencies and model assignment may change independently of this scope.
+5. Review all tasks against the plan before dispatch: every decision and criterion
+   must have coverage, and every task operation must fit the linked decisions.
+   The approved decision is authoritative; the task description narrows the work,
+   and execution `instructions` may add details only within it. If they conflict,
+   stop and ask for resolution instead of choosing one or blending them.
+6. A plan amendment requires an explicitly agreed new `team_set_plan` version,
+   current `expectedPlanVersion`, and a truthful `changeSummary` naming what
+   changed. Old tasks/runs retain their original versions. Rebuild affected tasks
+   against the new plan; never silently edit a dispatched task.
+7. Before marking a result accepted, compare the actual diff/artifact with each
+   frozen criterion and record a specific evidence item for every criterion.
+   `team_finalize_plan` succeeds only after every approved criterion has a
+   completed linked task and passing evidence. Leave failed or unresolved criteria
+   open; task completion is not an overall plan acceptance.
+
+For example, “keep paragraphs 1–2 verbatim, add one citation after sentence 3,
+rewrite only paragraph 4” belongs in the approved decision record with distinct
+acceptance IDs. A task titled “improve the introduction” cannot replace any of it.
 
 ## Execute a requested task through the native lead
 
@@ -55,6 +112,9 @@ alone is never a trigger to spawn work.
 1. Read `team_snapshot` for the explicitly selected board. Locate the task and
    requested run. If no request exists, call `team_request_execution` with the
    current task revision and the user's bounded instructions. Check dependencies.
+   For a plan-linked task, read the exact `team_get_request` result and use its
+   immutable `scopeSnapshot`; stop if the task version is stale or its approved
+   decisions, assigned criteria or scope are missing.
    Spawn only if the run is still `requested`. For an existing dispatched,
    running or reported run, collect/continue that actual worker as supported by
    the host; do not create another worker because a panel message was resent.
@@ -65,7 +125,12 @@ alone is never a trigger to spawn work.
    fallback. Do not fabricate a child or tool receipt.
 3. Use the host's real native spawn tool to delegate the bounded task. Preserve
    user model/sandbox/tool constraints. The child must share the same workbench
-   MCP server/data root, receive boardId/runId, and write only its assigned scope.
+   MCP server/data root, receive boardId/runId and exact parentMemberId, and read
+   the frozen request itself. Include the full approved decisions, preserved
+   material, forbidden operations, rejected approaches with their reasons,
+   task-local description and assigned criterion
+   IDs in the prompt. The child may write only within that scope. If the prompt
+   would omit it or conflict with it, do not spawn.
 4. Only AFTER the host returns, call `team_record_execution` with action
    `dispatched`, its exact returned `runtimeRef`, a descriptive member name and
    evidence identifying the successful call. A canonical collaboration task path
@@ -80,8 +145,13 @@ alone is never a trigger to spawn work.
    final result to the lead. It MUST NOT confirm itself. Before `dispatched`, it
    waits for the lead instead of inventing the spawn receipt.
 6. The lead collects the actual host result, reads/verifies the actual artifacts
-   and relevant checks, then records `confirm`. Only this step marks the run
-   succeeded and task completed. A worker report alone leaves it in progress.
+   and relevant checks against every frozen decision and assigned criterion. For
+   a plan-linked task, pass one `acceptanceChecks` entry per frozen criterion,
+   each with its exact decisionId/criterionId, `status:"pass"` and concrete
+   evidence, when recording `confirm`. Missing, failed or unsupported checks
+   block completion. Only this step marks the run succeeded and task completed.
+   A worker report alone leaves it in progress. After all plan criteria pass,
+   call `team_finalize_plan` with the evidence summary to accept the plan.
    Synchronize that actual child's visible history using the protocol below before
    ending the normal execution turn. If its mapping was not yet published at
    dispatch, this natural completion is one appropriate retry point; do not poll
@@ -352,10 +422,15 @@ new model operation. The panel performs these calls itself. In particular:
   attempt native spawn/continuation merely because a task was assigned.
 
 A protocolVersion 3 execution request contains boardId and runId. First call
-`team_get_request` with kind=`execution` and requestId=runId. Use its exact saved
-instructions, task/request revision and parent identity. Do not fetch the whole
-board or unrelated history just to find the task body. Continue the existing
-native dispatch/result/confirmation protocol with actual supported tools.
+`team_get_request` with kind=`execution` and requestId=runId. The frozen
+approved plan decisions, preserve/forbidden rules, rejected approaches with
+their reasons and assigned criterion texts
+are authoritative. The task description narrows the operation; request.instructions
+are supplemental. If either conflicts with the snapshot or expands it, stop and
+report the conflict rather than reconciling or rewriting the plan. Check the
+task/request revision and exact parent identity. Do not fetch unrelated board or
+history content just to find the task body. Continue the existing native
+dispatch/result/criterion-confirmation protocol with actual supported tools.
 
 When that response reports backendSync.directHistoryAvailable, do not read the
 parent/child chat repeatedly to maintain the panel. Record only actual dispatch,
@@ -369,9 +444,11 @@ explicit confirmation for its exact board root.
 
 A protocolVersion 3 continuation contains boardId, actionId and nativeId. Call
 `team_get_request` with kind=`host-action` and requestId=actionId, then verify the
-returned UUID equals the request. Instructions and current revision are stored
-there. The UI can message only the active main chat; it cannot target an arbitrary
-parent. If this chat is not the exact recorded spawning parent, record failed
+returned UUID equals the request. For a continuation, preserve the original
+execution's frozen `scopeSnapshot`; new continuation instructions cannot widen
+or rewrite it. Instructions and current revision are stored there. The UI can
+message only the active main chat; it cannot target an arbitrary parent. If this
+chat is not the exact recorded spawning parent, record failed
 with the actual capability/source reason. Do not forward to another conversation,
 create a substitute, or directly input to V2 children. Record the fresh actual
 parent/agent observation and supported-operation receipt before any success.

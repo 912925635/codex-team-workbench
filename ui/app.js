@@ -159,6 +159,11 @@
     $('task-count').textContent = `${b.tasks.length} 项`;
     $('member-count').textContent = `${b.members.length} 位 · ${(b.workflows ?? []).length} 个工作流`;
     $('sync-state').textContent = `本地持久化 · 修订 ${b.revision} · ${time(b.updatedAt)}`;
+    const currentPlan=b.planVersions?.at(-1);
+    const taskBlocked=(b.planRequired&&!currentPlan)||(currentPlan&&currentPlan.status!=='active');
+    $('new-task').disabled=Boolean(taskBlocked);
+    $('new-task').title=taskBlocked?'先登记或修订已批准方案，再添加任务':'';
+    renderPlan(b);
     const filters = [btn('全部', () => { state.owner = 'all'; render(); }, `chip ${state.owner === 'all' ? 'selected' : ''}`)];
     for (const m of b.members) filters.push(btn(m.name, () => { state.owner = m.id; render(); }, `chip ${state.owner === m.id ? 'selected' : ''}`));
     filters.push(btn('未分配', () => { state.owner = 'unassigned'; render(); }, `chip ${state.owner === 'unassigned' ? 'selected' : ''}`));
@@ -240,23 +245,106 @@
     editor('创建工作台', form => {
       inputField(form, '工作台名称', 'title', { required: true, hint: '这里创建任务空间，不会启动新的代理或会话。' });
       inputField(form, '当前会话标识（可选）', 'sessionId', {maxLength:36,hint:'可填写准确的会话 UUID；留空时，主代理登记真实身份后自动关联，不会猜测最近的聊天。'});
+      const planRow=el('label'),planChoice=el('input');planChoice.type='checkbox';planChoice.name='planRequired';planChoice.checked=true;
+      planRow.append(planChoice,el('span','','先登记已收敛方案，再添加或执行任务'));form.append(planRow);
       const row=el('label'),choice=el('input');choice.type='checkbox';choice.name='automaticHistory';choice.checked=true;
       row.append(choice,el('span','','自动同步本工作台子代理的可见对话'));form.append(row);
       form.append(el('small','','关联后在子代理回合停止时自动保存一页可见文本，不保存推理或工具正文。取消勾选则仅创建任务空间。'));
     }, async data => {
       state.owner = 'all'; state.status = 'all'; $('status-filter').value = 'all';
-      const args={title:data.get('title')},sessionId=String(data.get('sessionId')??'').trim();
+      const args={title:data.get('title'),planRequired:data.get('planRequired')==='on'},sessionId=String(data.get('sessionId')??'').trim();
       if(sessionId)Object.assign(args,{sessionId,nativeIdSource:'user-supplied',evidence:'Exact originating conversation UUID supplied in the creation form'});
       if(data.get('automaticHistory')==='on')Object.assign(args,{automaticHistory:true,confirmed:true});
       await call('team_create_board',args);
     });
   }
+  function planScopeFields(container, plan, currentScope = []) {
+    container.append(el('small','', '勾选本任务实际负责的已批准验收点。决策原文、保留项、禁止项及被否决做法的理由会随请求一并冻结。'));
+    const selected = new Set(currentScope.flatMap(scope => scope.criterionIds.map(id => JSON.stringify([scope.decisionId,id]))));
+    for (const decision of plan.decisions) {
+      const group=el('fieldset','plan-scope');
+      group.append(el('legend','',decision.id+' · '+decision.instruction));
+      if(decision.preserve.length)group.append(el('p','','必须保留：'+decision.preserve.join('；')));
+      if(decision.forbidden.length)group.append(el('p','','禁止操作：'+decision.forbidden.join('；')));
+      if((decision.rejected??[]).length)group.append(el('p','','已否决及原因：'+decision.rejected.map(item=>item.approach+'（'+item.reason+'）').join('；')));
+      for(const criterion of decision.acceptance){
+        const label=el('label'),box=el('input');box.type='checkbox';box.name='acceptanceRefs';
+        box.value=JSON.stringify([decision.id,criterion.id]);box.checked=selected.has(box.value);
+        label.append(box,el('span','',criterion.id+' · '+criterion.text));group.append(label);
+      }
+      container.append(group);
+    }
+  }
+  function readPlanScope(data) {
+    const byDecision=new Map();
+    for(const value of data.getAll('acceptanceRefs')){
+      const [decisionId,criterionId]=JSON.parse(value);
+      if(!byDecision.has(decisionId))byDecision.set(decisionId,[]);
+      byDecision.get(decisionId).push(criterionId);
+    }
+    const acceptanceScope=[...byDecision].map(([decisionId,criterionIds])=>({decisionId,criterionIds}));
+    return {decisionIds:acceptanceScope.map(scope=>scope.decisionId),acceptanceScope};
+  }
+  function taskAcceptanceCriteria(board, task) {
+    const plan=(board.planVersions??[]).find(item=>item.version===task.planVersion);
+    return (task.acceptanceScope??[]).flatMap(scope=>scope.criterionIds.map(criterionId=>{
+      const decision=plan?.decisions.find(item=>item.id===scope.decisionId);
+      const criterion=decision?.acceptance.find(item=>item.id===criterionId);
+      return criterion?{decisionId:scope.decisionId,criterionId,text:criterion.text}:null;
+    }).filter(Boolean));
+  }
+  function renderPlan(board) {
+    const plan=board.planVersions?.at(-1),content=$('plan-content');
+    content.replaceChildren();
+    const status={active:'执行中方案',accepted:'已验收',superseded:'已被新版本替代'};
+    if(!plan){
+      $('plan-status').textContent='未登记';
+      content.append(el('p','plan-empty',board.planRequired
+        ?'此工作台要求先登记已收敛方案，之后才能添加或执行任务。请根据对话中已经确认的内容登记，不要从任务标题或模型概括中反推决定。'
+        :'当前没有登记已收敛方案。开始拆任务前，请先根据对话中已确认的内容登记方案；插件不会从任务标题或模型概括中反推决定。'));
+      return;
+    }
+    $('plan-status').textContent='v'+plan.version+' · '+(status[plan.status]??plan.status);
+    content.append(el('p','plan-empty',plan.title+' · 来源：'+plan.source+' · 批准依据：'+plan.approvalEvidence+(plan.changeSummary?' · 本次修订：'+plan.changeSummary:'')));
+    for(const decision of plan.decisions){
+      const card=el('article','plan-decision');
+      card.append(el('h3','',decision.id+' · 已批准决定'),el('p','',decision.instruction));
+      const rules=(label,values)=>{card.append(el('span','plan-rule-label',label));card.append(el('p','',values.length?values.join('；'):'无'));};
+      rules('必须保留',decision.preserve);rules('禁止操作',decision.forbidden);
+      rules('已否决做法及原因',(decision.rejected??[]).map(item=>item.approach+'；原因：'+item.reason));
+      card.append(el('span','plan-rule-label','验收点'));
+      for(const criterion of decision.acceptance){
+        const linked=board.tasks.filter(task=>task.planVersion===plan.version&&
+          task.acceptanceScope?.some(scope=>scope.decisionId===decision.id&&scope.criterionIds.includes(criterion.id)));
+        const passed=linked.length>0&&linked.every(task=>task.status==='completed'&&
+          task.acceptanceResults?.some(result=>result.decisionId===decision.id&&result.criterionId===criterion.id&&result.status==='pass'));
+        const stateText=linked.length===0?'尚未分派':passed?'已通过 · '+linked.map(task=>task.id).join('、'):'待完成 · '+linked.map(task=>task.id).join('、');
+        const row=el('div','plan-criterion');row.append(el('strong','',criterion.id),el('span','',criterion.text),el('span','plan-coverage',stateText));card.append(row);
+      }
+      content.append(card);
+    }
+    const older=(board.planVersions??[]).slice(0,-1);
+    if(older.length){
+      const history=el('details','plan-history');history.append(el('summary','','方案版本历史（'+older.length+'）'));
+      for(const previous of [...older].reverse())history.append(el('p','', 'v'+previous.version+' · '+previous.title+' · '+(status[previous.status]??previous.status)+(previous.changeSummary?' · '+previous.changeSummary:'')));
+      content.append(history);
+    }
+  }
   function newTask() {
     const boardId = state.board.id;
+    const plan=state.board.planVersions?.at(-1);
     editor('新建任务', form => {
       inputField(form, '任务标题', 'title', { required: true });
-      inputField(form, '说明', 'description', { type: 'textarea', maxLength: 16384 }); dependenciesField(form);
-    }, data => call('team_create_task', { boardId, title: data.get('title'), description: data.get('description'), blockedBy: data.getAll('dependencies') }));
+      inputField(form, '本任务具体操作与范围', 'description', { type: 'textarea', required:plan?.status==='active', maxLength: 16384,
+        hint:plan?.status==='active'?'写清本项实际执行边界；完整已批准决定显示在下方并随请求冻结。':'说明本任务的具体操作。' });
+      if(plan?.status==='active')planScopeFields(form,plan);
+      else if(plan)form.append(el('p','error','当前方案已验收。需要新增工作时，先登记经确认的新方案版本。'));
+      dependenciesField(form);
+    }, data => {
+      const args={boardId,title:data.get('title'),description:data.get('description'),blockedBy:data.getAll('dependencies')};
+      if(plan?.status==='active')Object.assign(args,readPlanScope(data));
+      return call('team_create_task',args);
+    });
   }
   function newMember() {
     const b = state.board;
@@ -351,6 +439,14 @@
       const div = el('div'); div.append(el('span', 'detail-field', label), el('p', 'muted', value)); grid.append(div);
     }
     body.append(grid);
+    if(t.planVersion){
+      const linkedPlan=(b.planVersions??[]).find(plan=>plan.version===t.planVersion);
+      body.append(el('span','detail-field','已批准方案范围 · v'+t.planVersion));
+      body.append(el('p','muted','决定：'+(t.decisionIds??[]).join('、')+'\n验收点：'+(t.acceptanceScope??[]).flatMap(scope=>scope.criterionIds.map(id=>scope.decisionId+'.'+id)).join('、')));
+      for(const result of t.acceptanceResults??[])body.append(el('p',result.status==='pass'?'plan-coverage':'error',
+        result.decisionId+'.'+result.criterionId+' · '+(result.status==='pass'?'通过':'失败')+' · '+result.evidence));
+      if(!linkedPlan)body.append(el('p','error','原方案版本记录不可用；不要按当前版本重新解释此任务。'));
+    }
     const history = (b.runs ?? []).filter(r => r.taskId === t.id);
     const run = history.find(r => r.id === state.detailRunId) ?? history.at(-1);
     if (history.length > 1) {
@@ -378,7 +474,33 @@
     };
     const activeRun = history.find(r => !['succeeded', 'failed'].includes(r.status));
     if (t.status === 'pending' && !activeRun) { const claim = btn('由协调者领取', () => update('claim')); claim.disabled = !t.ready; actions.append(claim); }
-    if (t.status === 'in_progress' && !activeRun) { const complete = btn('标记完成', () => update('complete'), 'primary'); complete.disabled = !t.ready; actions.append(complete, btn('释放任务', () => update('release'))); }
+    if (t.status === 'in_progress' && !activeRun) {
+      if(t.planVersion){
+        const plan=b.planVersions?.at(-1);
+        if(plan?.version===t.planVersion&&plan.status==='active'){
+          actions.append(btn('逐项验收并完成',()=>editor('逐项提交验收证据',form=>{
+            form.append(el('p','muted','每个验收点都要填写实际核对依据。只有全部通过并确认后，任务才会完成。'));
+            const criteria=taskAcceptanceCriteria(b,t);
+            criteria.forEach((criterion,index)=>{
+              form.append(el('p','',criterion.decisionId+'.'+criterion.criterionId+' · '+criterion.text));
+              inputField(form,'核对依据','acceptanceEvidence'+index,{type:'textarea',required:true,maxLength:2000});
+            });
+            confirmField(form,'我已逐项核对，并确认以上验收点均通过');
+          },data=>{
+            if(data.get('confirmed')!=='on')throw new Error('请先确认每项验收结果。');
+            const acceptanceChecks=taskAcceptanceCriteria(b,t).map((criterion,index)=>({
+              decisionId:criterion.decisionId,criterionId:criterion.criterionId,status:'pass',
+              evidence:data.get('acceptanceEvidence'+index)
+            }));
+            return call('team_update_task',{boardId:b.id,taskId:t.id,expectedRevision:t.revision,actorId:'lead',
+              action:'complete',confirmed:true,acceptanceChecks});
+          }),'primary'));
+        }else actions.append(el('small','error','此任务对应旧方案版本，不能按新方案直接验收。'));
+      }else{
+        const complete = btn('标记完成', () => update('complete'), 'primary'); complete.disabled = !t.ready; actions.append(complete);
+      }
+      actions.append(btn('释放任务', () => update('release')));
+    }
     if ((t.status === 'pending' && !activeRun) || activeRun?.status === 'requested') {
       const execute = btn(activeRun?.status === 'requested' ? '重发执行请求（主会话）' : '请求执行（主会话）', async () => {
         if (state.busy) return; state.busy = true; execute.disabled = true;
@@ -389,7 +511,7 @@
             const created = await bridge.call('team_request_execution', { boardId: b.id, taskId: t.id, expectedTaskRevision: t.revision });
             requested = created.board.runs.filter(r => r.taskId === t.id).at(-1); apply(created);
           }
-          const prompt = `Team Workbench: execute this explicit native run. Read only team_get_request(kind=execution, requestId=runId) for stored instructions and revisions, then follow the Skill's dispatch/result/confirmation protocol. Do not start a separate app-server or substitute agent. Request: ${JSON.stringify({protocolVersion:3,boardId:b.id,runId:requested.id})}`;
+          const prompt = `Team Workbench: execute this exact native run. Read only team_get_request(kind=execution, requestId=runId). Treat the frozen approved decisions, preservation/prohibition rules, rejected approaches with reasons, and acceptance criteria in scopeSnapshot as authoritative. The task description narrows that scope; request.instructions are supplemental only. If anything conflicts or is missing, stop and report it without reinterpreting the approved plan. Follow the Skill's dispatch/result/criterion-by-criterion confirmation protocol. Do not start a separate app-server or substitute agent. Request: ${JSON.stringify({protocolVersion:3,boardId:b.id,runId:requested.id})}`;
           await bridge.messageLead(prompt);
           body.append(el('small', '', '执行请求已交给当前主对话；这不代表代理已经启动，请查看执行回执。'));
         } catch (e) { body.append(el('div', 'error', e.message)); }
@@ -404,10 +526,23 @@
       inputField(form, '负责人', 'ownerId', { type: 'select', value: t.ownerId ?? '', options: [['', '暂不分配'], ...b.members.map(m => [m.id, m.name])] });
       form.append(el('small', '', '转派仅更新任务归属；请在对话中向对应成员交代工作。'));
     }, data => call('team_update_task', { boardId: b.id, taskId: t.id, expectedRevision: t.revision, actorId: 'lead', action: 'reassign', ownerId: data.get('ownerId') }))));
-    actions.append(btn('编辑', () => editor('编辑任务', form => {
+    const activePlan=b.planVersions?.at(-1),scopeEdit=Boolean(t.planVersion||activePlan?.status==='active');
+    if(!t.planVersion||activePlan?.status==='active')actions.append(btn('编辑', () => editor('编辑任务', form => {
       inputField(form, '任务标题', 'title', { required: true, value: t.title });
-      inputField(form, '说明', 'description', { type: 'textarea', value: t.description, maxLength: 16384 });
-    }, data => call('team_update_task', { boardId: b.id, taskId: t.id, expectedRevision: t.revision, actorId: 'lead', action: 'edit', title: data.get('title'), description: data.get('description') }))));
+      inputField(form, '本任务具体操作与范围', 'description', { type: 'textarea', required:scopeEdit, value: t.description, maxLength: 16384 });
+      if(scopeEdit&&activePlan?.status==='active'){
+        planScopeFields(form,activePlan,t.planVersion===activePlan.version?t.acceptanceScope??[]:[]);
+        inputField(form,'范围变更说明','changeSummary',{required:true,maxLength:4000,hint:'记录为何必须改动此前登记的任务范围。'});
+        confirmField(form,'我已核对并确认以上任务范围变更符合当前已批准方案');
+      }else if(t.planVersion)form.append(el('p','error','此任务需要当前活动方案版本；请先登记经确认的新方案版本。'));
+    }, data => {
+      const args={boardId:b.id,taskId:t.id,expectedRevision:t.revision,actorId:'lead',action:'edit',title:data.get('title'),description:data.get('description')};
+      if(scopeEdit){
+        if(data.get('confirmed')!=='on')throw new Error('请先确认任务范围变更。');
+        Object.assign(args,readPlanScope(data),{confirmed:true,changeSummary:data.get('changeSummary')});
+      }
+      return call('team_update_task',args);
+    })));
     if (t.status !== 'completed') actions.append(btn('编辑依赖', () => editor('编辑前置依赖', form => dependenciesField(form, t.id, t.blockedBy), data => call('team_update_task', { boardId: b.id, taskId: t.id, expectedRevision: t.revision, actorId: 'lead', action: 'set_dependencies', blockedBy: data.getAll('dependencies') }))));
     body.append(actions, el('small', '', '任务板当前以协调者角色操作。该角色由调用方声明，不代表宿主认证的身份。'));
   }
@@ -436,7 +571,7 @@
     try {
       await bridge.connect();
       $('connection').setAttribute('data-state', bridge.preview ? 'preview' : 'ready');
-      $('connection').textContent = bridge.preview ? '本地预览 · 0.5.8 · 未连接宿主' : '插件协议已连接 · 0.5.8';
+      $('connection').textContent = bridge.preview ? '本地预览 · 0.5.9 · 未连接宿主' : '插件协议已连接 · 0.5.9';
       await refresh();
       if (!bridge.preview && /chatgpt|codex/i.test(bridge.hostInfo?.name ?? '')) {
         const parts = (bridge.hostInfo.version ?? '').split('.').map(Number), minimum = [26, 928, 20710];

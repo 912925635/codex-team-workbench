@@ -24,6 +24,10 @@
         <div class="stat-done"><span class="stat-label"><i class="dot green"></i>已完成</span><strong id="stat-done">0</strong><span class="stat-caption">按已记录任务状态</span></div>
         <div class="stat-blocked"><span class="stat-label"><i class="dot gray"></i>等待依赖</span><strong id="stat-blocked">0</strong><span class="stat-caption">前置条件未就绪</span></div>
       </div>
+      <section id="plan-section" class="plan-section" aria-labelledby="plan-heading">
+        <div class="section-heading"><div><span class="section-index">PLAN</span><h2 id="plan-heading">已收敛方案</h2><span id="plan-status" class="count"></span></div></div>
+        <div id="plan-content" class="plan-content"></div>
+      </section>
       <section class="task-section" aria-labelledby="tasks-heading">
         <div class="section-heading"><div><span class="section-index">01</span><h2 id="tasks-heading">共享任务</h2><span id="task-count" class="count"></span></div><button id="new-task" class="primary">＋ 新建任务</button></div>
         <div class="filters"><div id="owner-filters" class="chips" aria-label="负责人筛选"></div><label class="status-filter">状态 <select id="status-filter"><option value="all">全部</option><option value="pending">待领取</option><option value="in_progress">进行中</option><option value="completed">已完成</option><option value="blocked">等待依赖</option></select></label></div>
