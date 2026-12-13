@@ -1,5 +1,6 @@
 // Task transitions and revision semantics adapted from DeepSeek Harness (MIT).
 // See THIRD_PARTY_NOTICES.md and LICENSES/DeepSeek-Harness-MIT.txt.
+import { activeRun, requireCurrentTask, requireCoverage, reviewTransaction } from './plan-guards.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -39,6 +40,7 @@ function normalizeAcceptanceScope(plan, decisionIds, scope) {
   requireValue(new Set(normalized.map(item => item.decisionId)).size === normalized.length &&
     new Set(normalized.map(item => item.decisionId)).size === selected.size &&
     normalized.every(item => selected.has(item.decisionId)), 'PLAN_ACCEPTANCE_SCOPE_INVALID', 'Every linked decision needs at least one assigned acceptance criterion');
+  requireValue(seen.size <= 200, 'PLAN_ACCEPTANCE_SCOPE_INVALID', '单个任务最多可验收 200 项，请按验收点拆分任务。');
   return normalized;
 }
 const startupWait = new Int32Array(new SharedArrayBuffer(4));
@@ -114,7 +116,7 @@ export class Store {
     if (options.automaticHistory === true) requireValue(options.confirmed === true, 'CONFIRMATION_REQUIRED', 'Confirm automatic visible-text sync for this new workbench');
     if (options.planRequired !== undefined) requireValue(typeof options.planRequired==='boolean','INVALID_ARGUMENT','planRequired must be a boolean');
     const stamp = now();
-    const board = { id: randomUUID(), title: text(title, 'title'), revision: 1, nextTask: 1, planRequired:options.planRequired===true,
+    const board = { id: randomUUID(), title: text(title, 'title'), revision: 1, nextTask: 1, planRequired:options.planRequired!==false,
       rootSessionId: null, createdAt: stamp, updatedAt: stamp, tasks: [], events: [],
       members: [{ id: 'lead', name: '协调者', role: 'lead', parentId: null,
         source: 'manual', status: 'unknown', observedAt: stamp, nativeId: null }] };
@@ -303,10 +305,12 @@ export class Store {
       requireValue((!previous && input.expectedPlanVersion === 0) ||
         (previous && input.expectedPlanVersion === previous.version && input.changeSummary?.trim()),
       'PLAN_REVISION_REQUIRED', previous ? 'An amendment must identify the current version and explain the approved change' : 'A new plan must start at version zero');
-      requireValue(!(b.runs ?? []).some(run => !['succeeded', 'failed'].includes(run.status)),
+      requireValue(!(b.runs ?? []).some(activeRun),
         'PLAN_RUN_ACTIVE', 'Wait for active executions to stop before amending the approved plan');
       requireValue(Array.isArray(input.decisions) && input.decisions.length > 0 && input.decisions.length <= 100,
         'PLAN_INVALID', 'An approved plan needs between one and one hundred decisions');
+      text(input.approvedText, 'approvedText', 65536);
+      const approvedText = input.approvedText.replaceAll('\r\n','\n');
       const ids = input.decisions.map(decision => decision.id);
       requireValue(ids.every(value => typeof value === 'string' && /^[A-Z][A-Z0-9_-]{0,31}$/.test(value)) && new Set(ids).size === ids.length,
         'PLAN_INVALID', 'Decision IDs must be unique stable labels such as D01');
@@ -317,7 +321,11 @@ export class Store {
         const criterionIds = decision.acceptance.map(criterion => criterion.id);
         requireValue(criterionIds.every(value => typeof value === 'string' && /^[A-Z][A-Z0-9_-]{0,31}$/.test(value)) && new Set(criterionIds).size === criterionIds.length,
           'PLAN_INVALID', `Decision ${decision.id} needs unique stable acceptance criterion IDs`);
-        return {id:decision.id, instruction:text(decision.instruction,'decision instruction',4000),
+        text(decision.instruction, 'decision instruction', 16384);
+        const instruction = decision.instruction.replaceAll('\r\n','\n');
+        requireValue(approvedText.includes(instruction), 'PLAN_QUOTE_MISMATCH',
+          decision.id + ' 的决定必须逐字摘录自已确认方案。');
+        return {id:decision.id, instruction,
           preserve:decision.preserve.map(value=>text(value,'preservation requirement',2000)),
           forbidden:decision.forbidden.map(value=>text(value,'forbidden operation',2000)),
           rejected:decision.rejected.map(item=>({approach:text(item?.approach,'rejected approach',2000),
@@ -325,10 +333,15 @@ export class Store {
           acceptance:decision.acceptance.map(criterion=>({id:criterion.id,text:text(criterion.text,'acceptance criterion',2000)}))};
       });
       const version = (previous?.version ?? 0) + 1;
-      plan = {version,title:text(input.title,'plan title',200),source:text(input.source,'plan source',4000),
+      plan = {version,approvedText,title:text(input.title,'plan title',200),source:text(input.source,'plan source',4000),
         approvalEvidence:text(input.approvalEvidence,'approvalEvidence',4000),
         decisions,approvedAt:now(),changeSummary:previous?text(input.changeSummary,'changeSummary',4000):null,status:'active'};
       b.planVersions ??= [];
+      for (const action of b.hostActions ?? []) {
+        if (action.kind === 'resume' && ['requested','sent'].includes(action.status)) {
+          Object.assign(action, {status:'cancelled',result:'方案已变更，旧续接请求失效。',updatedAt:now(),revision:action.revision+1});
+        }
+      }
       if (previous) previous.status = 'superseded';
       b.planVersions.push(plan);
       b.planRequired=true;
@@ -355,6 +368,7 @@ export class Store {
         });
         return {decisionId:decision.id,criteria};
       });
+      plan.coverage = coverage;
       plan.status='accepted';plan.acceptedAt=now();plan.acceptanceEvidence=text(input.evidence,'acceptance evidence',4000);
       result={version:plan.version,coverage};
       this.event(b,'plan_accepted',`Plan version ${plan.version}: all decisions covered`);
@@ -374,6 +388,8 @@ export class Store {
           'PLAN_DECISION_INVALID', 'Task decisions must come from the current approved plan');
         decisionIds = [...input.decisionIds];
       } else requireValue(!input.decisionIds?.length, 'PLAN_REQUIRED', 'Create an approved plan before linking decisions');
+      if (plan) requireValue(input.expectedPlanVersion === plan.version, 'PLAN_REVISION_REQUIRED',
+        '请核对当前方案版本后再关联任务。');
       const acceptanceScope = plan ? normalizeAcceptanceScope(plan, decisionIds, input.acceptanceScope) : [];
       requireValue(b.tasks.filter(t => t.status !== 'deleted').length < 500, 'TASK_LIMIT', 'Maximum 500 tasks');
       const task = { id: `task-${b.nextTask++}`, title: text(input.title, 'title'),
@@ -385,42 +401,32 @@ export class Store {
     });
   }
   updateTask(id, input) {
-    return this.transact(id, b => {
+    return reviewTransaction(this, id, (b, review) => {
       const t = b.tasks.find(t => t.id === input.taskId);
       requireValue(t && t.status !== 'deleted', 'TASK_NOT_FOUND', 'Task not found');
       requireValue(t.revision === input.expectedRevision, 'STALE_REVISION', `Task changed (current revision ${t.revision}); refresh and retry`);
-      const hasExecution = (b.runs ?? []).some(run => run.taskId === t.id);
-      if (input.action === 'edit' && hasExecution) requireValue(false, 'TASK_SCOPE_FROZEN', 'A task with execution history is frozen. Amend the approved plan and create a new task version.');
-      if (input.action === 'edit' && t.planVersion) requireValue(t.status === 'pending', 'TASK_SCOPE_FROZEN',
-        'Reopen a completed plan task or release an in-progress task before revising its scope');
+      const plan = b.planVersions?.at(-1);
+      const runs = (b.runs ?? []).filter(run => run.taskId === t.id);
+      if (input.action === 'edit' && (t.planVersion || plan)) {
+        requireValue(!runs.length && t.status === 'pending', 'TASK_SCOPE_FROZEN',
+          '已执行的任务需新建任务。其他任务请先释放或重新打开。');
+      }
+      requireValue(!runs.some(activeRun), 'RUN_ACTIVE', '请先结束该任务正在进行的执行请求。');
+      if (['complete','claim'].includes(input.action) || (input.action === 'reassign' && input.ownerId)) {
+        requireCurrentTask(b, t);
+      }
       // actorId is a workflow convention supplied by the caller, NOT an authenticated identity.
       const actor = b.members.find(m => m.id === input.actorId);
       requireValue(actor, 'MEMBER_NOT_FOUND', 'Actor member not found');
       const ownerOrLead = () => requireValue(actor.role === 'lead' || t.ownerId === actor.id, 'OWNER_REQUIRED', 'Only the declared owner or lead can perform this transition');
-      let manualAcceptanceResults=null;
-      if(input.action==='complete'&&t.planVersion){
-        const plan=b.planVersions?.at(-1);
-        requireValue(input.confirmed===true,'CONFIRMATION_REQUIRED','Confirm that you personally checked each approved acceptance criterion');
-        requireValue(plan?.status==='active'&&plan.version===t.planVersion&&!t.planNeedsUpdate,
-          'PLAN_REVISION_REQUIRED','Rebuild this task against the current approved plan before accepting it');
-        const expected=(t.acceptanceScope??[]).flatMap(scope=>scope.criterionIds.map(criterionId=>{
-          const criterion=plan.decisions.find(decision=>decision.id===scope.decisionId)?.acceptance.find(item=>item.id===criterionId);
-          requireValue(criterion,'PLAN_ACCEPTANCE_SCOPE_INVALID','An assigned criterion is missing from the current approved plan');
-          return {decisionId:scope.decisionId,criterionId};
-        }));
-        const actual=input.acceptanceChecks??[];
-        const key=check=>check.decisionId+'::'+check.criterionId;
-        const actualKeys=actual.map(key),expectedKeys=expected.map(key);
-        requireValue(actual.length===expected.length&&new Set(actualKeys).size===actualKeys.length&&
-          expectedKeys.every(item=>actualKeys.includes(item)),
-          'ACCEPTANCE_INCOMPLETE','Submit evidence for every exact acceptance criterion assigned to this task');
-        requireValue(actual.every(check=>check.status==='pass'&&typeof check.evidence==='string'&&check.evidence.trim()),
-          'ACCEPTANCE_FAILED','Every assigned criterion needs passing evidence before completion');
-        manualAcceptanceResults=actual.map(check=>({decisionId:check.decisionId,criterionId:check.criterionId,
-          status:check.status,evidence:text(check.evidence,'acceptance evidence',2000),source:'lead-recorded'}));
+      if (input.action === 'complete' && t.planVersion) {
+        ownerOrLead();
+        requireValue(input.confirmed === true, 'CONFIRMATION_REQUIRED', '请确认已逐项核对。');
+        requireValue(t.status === 'in_progress' && this.ready(b, t), 'TASK_BLOCKED', 'Only an in-progress, unblocked task can complete');
+        const expected = t.acceptanceScope.flatMap(scope => scope.criterionIds.map(criterionId =>
+          ({decisionId:scope.decisionId, criterionId})));
+        if (!review(t, expected, input.acceptanceChecks)) return;
       }
-      if (input.action === 'complete') requireValue(!(b.runs ?? []).some(r => r.taskId === t.id && !['succeeded', 'failed'].includes(r.status)),
-        'RUN_ACTIVE', 'Collect and confirm the execution result before completing this task');
       switch (input.action) {
         case 'claim':
           requireValue(t.status === 'pending' && this.ready(b, t), 'TASK_BLOCKED', 'Task is not ready to claim');
@@ -431,7 +437,6 @@ export class Store {
           t.status = 'pending'; t.ownerId = null; break;
         case 'complete':
           ownerOrLead(); requireValue(t.status === 'in_progress' && this.ready(b, t), 'TASK_BLOCKED', 'Only an in-progress, unblocked task can complete');
-          if(manualAcceptanceResults)t.acceptanceResults=manualAcceptanceResults;
           t.status = 'completed'; break;
         case 'reopen':
           ownerOrLead(); requireValue(t.status === 'completed', 'INVALID_TRANSITION', 'Only a completed task can reopen');
@@ -455,8 +460,9 @@ export class Store {
         }
         case 'edit': {
           ownerOrLead(); requireValue(input.title !== undefined || input.description !== undefined, 'INVALID_ARGUMENT', 'Edit needs a title or description');
-          if (t.planVersion || input.decisionIds?.length || input.acceptanceScope?.length) {
-            const plan=b.planVersions?.at(-1);
+          if (plan || t.planVersion || input.decisionIds?.length || input.acceptanceScope?.length) {
+            requireValue(plan && input.expectedPlanVersion === plan.version, 'PLAN_REVISION_REQUIRED',
+              '请核对当前方案版本后再调整任务。');
             requireValue(input.confirmed===true && typeof input.changeSummary==='string' && input.changeSummary.trim(),
               'CONFIRMATION_REQUIRED', 'Confirm the exact task-scope change and explain it before editing');
             requireValue(plan?.status==='active' && input.title!==undefined && input.description!==undefined &&
@@ -487,9 +493,15 @@ export class Store {
           requireValue(t.status !== 'completed', 'INVALID_TRANSITION', 'Reopen before changing dependencies');
           t.blockedBy = this.dependencies(b, input.blockedBy, t.id); break;
         case 'delete':
+          requireValue(!b.planVersions?.some(p => p.version === t.planVersion && p.acceptedAt),
+            'PLAN_ACCEPTED', '已验收方案的证据任务不能删除。');
           ownerOrLead(); requireValue(!b.tasks.some(d => d.status !== 'deleted' && d.blockedBy.includes(t.id)), 'HAS_DEPENDENTS', 'Other tasks still depend on this task');
           t.status = 'deleted'; break;
         default: throw new BoardError('INVALID_ARGUMENT', 'Unknown action');
+      }
+      if (plan?.status === 'active' && ['edit','delete'].includes(input.action) &&
+          ((b.runs ?? []).some(activeRun) || b.tasks.some(task => task.status === 'in_progress' && task.planVersion === plan.version))) {
+        requireCoverage(b, plan);
       }
       this.graph(b); t.revision++; t.updatedAt = now();
       this.event(b, 'task_updated', `${t.id}: ${input.action}`);

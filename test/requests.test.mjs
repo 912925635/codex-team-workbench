@@ -13,7 +13,7 @@ test('a short dispatch preserves agreed edits and exclusions for a fresh worker'
     store.close();
     rmSync(dir, {recursive:true, force:true});
   });
-  const boardId = store.create('Handoff fixture').id;
+  const boardId = store.create('Handoff fixture',{planRequired:false}).id;
   const plan = 'Draft v3. A: Keep paragraphs 1–2 verbatim. B: Add one citation after sentence 3. C: Rewrite only paragraph 4. Reject a full rewrite: preserve agreed text.';
   const lead = {boardId, nodeKind:'member', nodeId:'lead'};
   dispatch(store, 'team_append_record', {...lead, recordId:'plan-v3', role:'note', text:plan, evidence:'Approved fixture decisions'});
@@ -34,7 +34,7 @@ test('a short dispatch preserves agreed edits and exclusions for a fresh worker'
 test('compact lead request returns exact saved instructions and revisions without unrelated board/history content',t=>{
  const dir=mkdtempSync(join(tmpdir(),'workbench-request-')),s=new Store(dir);
  t.after(()=>{s.close();assert(resolve(dir).startsWith(resolve(tmpdir())+sep));rmSync(dir,{recursive:true,force:true});});
- let b=s.create('Synthetic request fixture');const id=b.id;
+ let b=s.create('Synthetic request fixture',{planRequired:false});const id=b.id;
  const root='00000000-0000-4000-8000-000000000951',child='00000000-0000-4000-8000-000000000952';
  b=s.bind(id,root,b.revision);b=s.createTask(id,{title:'Requested fixture',description:'EXACT_REQUEST_INSTRUCTIONS'});
  const task=b.tasks[0];s.createTask(id,{title:'UNRELATED_PRIVATE_TASK_FIXTURE',description:'UNRELATED_DESCRIPTION_FIXTURE'});

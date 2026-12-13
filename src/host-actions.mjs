@@ -1,3 +1,4 @@
+import { checkContinuation } from './plan-guards.mjs';
 import { randomUUID } from 'node:crypto';
 import { requireValue, text } from './validation.mjs';
 import { isThreadId } from './history-sync.mjs';
@@ -23,14 +24,15 @@ export function requestHostAction(store, input) {
         'RESUME_NOT_VERIFIED', 'An exact spawning parent/path is required before asking that parent to verify native continuation');
       text(input.instructions, 'instructions', 16384);
       sourceRun=(b.runs??[]).find(run=>run.id===m.executionRunId && run.memberId===m.id) ?? null;
-      if(b.planVersions?.length)requireValue(sourceRun?.scopeSnapshot?.planVersion,'PLAN_SCOPE_UNAVAILABLE','This agent has no exact frozen approved-plan scope to continue');
+      checkContinuation(b, m, sourceRun);
     }
     b.hostActions ??= [];requireValue(b.hostActions.length < 500, 'ACTION_LIMIT', 'Maximum 500 host action receipts');
     action = { id: `host-${randomUUID()}`, kind: input.kind, memberId: m.id, nativeId: m.nativeId,
       rootSessionId: b.rootSessionId, runtimeRef: m.runtimeRef ?? null, status: 'requested', revision: 1,
       parentThreadId: b.members.find(p => p.id === m.parentId)?.nativeId ?? null,
       continuationOfRunId:sourceRun?.id ?? null,taskId:sourceRun?.taskId ?? null,
-      scopeSnapshot:sourceRun?.scopeSnapshot ? structuredClone(sourceRun.scopeSnapshot) : null,
+      scopeSnapshot:sourceRun?.scopeSnapshot ? {...structuredClone(sourceRun.scopeSnapshot),
+        instructions:sourceRun.instructions ?? ''} : null,
       instructions: input.kind === 'resume' ? input.instructions : null, createdAt: new Date().toISOString(),
       requiresCapabilityCheck: input.kind === 'resume',
       verification: 'host-result-not-yet-reported', result: null };
@@ -57,6 +59,9 @@ export function recordHostAction(store, input) {
       'HOST_LINK_CONFIRMATION_REQUIRED', 'Only an actual host link acknowledgment may be accepted; the target view remains unverified');
     requireValue(input.source !== 'ui/open-link' || ['accepted','failed'].includes(input.status),
       'ACTION_SOURCE_MISMATCH', 'A host link response is accepted or failed, never a visual navigation confirmation');
+    if (action.kind === 'resume' && ['sent','succeeded'].includes(input.status)) {
+      checkContinuation(b, member, b.runs?.find(r => r.id === action.continuationOfRunId), action);
+    }
     if (action.kind === 'resume' && input.status === 'succeeded') {
       const parent = b.members.find(p => p.id === member.parentId && !p.historyOnly);
       requireValue(member.runtimeRef === action.runtimeRef && parent?.nativeId === action.parentThreadId &&

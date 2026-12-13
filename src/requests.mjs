@@ -1,3 +1,4 @@
+import { planConstraints, checkContinuation, checkDispatch } from './plan-guards.mjs';
 import { requireValue } from './validation.mjs';
 
 // A lead needs one exact request, not the whole workbench or unrelated history.
@@ -13,12 +14,25 @@ export function getRequest(store, input) {
   const target=execution?null:board.members.find(m=>m.id===request.memberId && !m.historyOnly);
   const sourceRun=execution?request:request.continuationOfRunId
     ? board.runs.find(run=>run.id===request.continuationOfRunId && run.taskId===request.taskId) : null;
-  const scopeSnapshot=execution?request.scopeSnapshot:request.scopeSnapshot ?? sourceRun?.scopeSnapshot ?? null;
+  if (execution && request.status === 'requested') checkDispatch(board, request);
+  if (!execution && request.kind === 'resume') {
+    checkContinuation(board, target, sourceRun, request);
+    requireValue(['requested','sent'].includes(request.status), 'ACTION_TERMINAL', '此续接请求已关闭。');
+  }
+  let scopeSnapshot=execution?request.scopeSnapshot:request.scopeSnapshot ?? sourceRun?.scopeSnapshot ?? null;
+  // Supply missing fields on 0.5.9 requests from the matching immutable version.
+  // This is a read projection. Never substitute the latest plan for an old one.
+  if (scopeSnapshot?.planVersion && !Object.hasOwn(scopeSnapshot,'approvedText')) {
+    const plan = board.planVersions?.find(p => p.version === scopeSnapshot.planVersion);
+    requireValue(plan, 'PLAN_SCOPE_UNAVAILABLE', '原方案版本不可用。');
+    scopeSnapshot = {...scopeSnapshot, approvedText:plan.approvedText ?? null,
+      instructions:sourceRun?.instructions ?? '', inheritedConstraints:planConstraints(plan)};
+  }
   const liveTask=sourceRun?board.tasks.find(t=>t.id===sourceRun.taskId):null;
   if(!execution)requireValue(target?.nativeId===request.nativeId,'ACTION_TARGET_CHANGED','The requested member thread has changed');
   return {board:{id:board.id,rootSessionId:board.rootSessionId,bindingGeneration:board.bindingGeneration ?? 0,revision:board.revision},
     backendSync:{directHistoryAvailable:!!store.nativeHistoryReader,automaticHistoryEnabled:!!board.nativeHistorySync?.enabled && board.nativeHistorySync.rootThreadId===board.rootSessionId,nativeJournalConfigured:!!store.nativeEventJournal},
-    request, parent:parent?{id:parent.id,nativeId:parent.nativeId,runtimeRef:parent.runtimeRef ?? null}:null,
+    request:scopeSnapshot ? {...request,scopeSnapshot} : request, parent:parent?{id:parent.id,nativeId:parent.nativeId,runtimeRef:parent.runtimeRef ?? null}:null,
     ...(sourceRun?{task:{id:liveTask?.id ?? sourceRun.taskId,title:scopeSnapshot?.title ?? liveTask?.title ?? '',
       description:scopeSnapshot?.description ?? liveTask?.description ?? '',
       decisionIds:scopeSnapshot?.decisionIds ?? liveTask?.decisionIds ?? [],

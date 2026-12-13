@@ -15,7 +15,7 @@ function location(t) {
 }
 function fixture(t) {
   const temp = location(t), { dir } = temp, store = new Store(dir); temp.onClose(() => store.close());
-  const board = store.create('Explicit fixture; no real agents');
+  const board = store.create('Explicit fixture; no real agents',{planRequired:false});
   const call = (name, args) => dispatch(store, name, { boardId: board.id, ...args });
   const member = (id, parentId = 'lead', extra = {}) => call('team_report_member', { memberId: id, parentId, name: `Fixture ${id}`, status: 'unknown', ...extra }).board;
   const workflow = (id, parentMemberId = 'lead', expectedRevision = 0) => call('team_record_workflow', { workflowId: id, parentMemberId, expectedRevision, title: `Fixture ${id}`, status: 'running', evidence: 'Deterministic workflow fixture' }).board;

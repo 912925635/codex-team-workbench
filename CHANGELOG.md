@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.10 — preserve the agreed wording through handoff
+
+- Default new boards to approved plans. Keep existing freeform boards usable.
+  The panel supports registration, amendments, failed checks and final acceptance.
+- Store the approved text, require verbatim decision excerpts, and check the
+  plan version when creating or remapping tasks.
+- Preserve upstream task descriptions, instructions and constraints across
+  generations. Recheck coverage and version at handoff. Invalidate old resumes.
+- Enforce the same plan requirements for manual work and native requests.
+  Protect active tasks and accepted evidence from deletion. Allow stranded
+  legacy requests to be closed as failed and freeform tasks to be corrected.
+
 ## 0.5.9 — approved-plan fidelity and scoped execution
 
 - Store agreed decisions as versioned plan records with explicit preservation,

@@ -53,7 +53,7 @@ test('actual stdio process: discovery, app resource, real tool calls and restart
     assert(resource.result.contents[0].text.includes('class WorkbenchBrowser'));
     assert(resource.result.contents[0].text.includes('browse-branch-head'));
     assert(!resource.result.contents[0].text.includes('/* APP_JS */'));
-    const board = (await c.tool('team_create_board', { title: 'Persisted board' })).structuredContent.board;
+    const board = (await c.tool('team_create_board', { planRequired:false, title: 'Persisted board' })).structuredContent.board;
     const associated = await c.request('tools/call', { name: 'team_panel', arguments: { boardId: board.id }, _meta: { 'openai/session': 'anonymous-fixture-only' } });
     assert.equal(associated.result.structuredContent.conversationAssociation, 'anonymous-host-session');
     const selected = await c.request('tools/call', { name: 'team_panel', arguments: {}, _meta: { 'openai/session': 'anonymous-fixture-only' } });
@@ -74,7 +74,7 @@ test('two independent MCP processes cannot both claim the same revision', async 
   const dir = mkdtempSync(join(tmpdir(), 'team-workbench-race-'));
   const first = client(dir),second=client(dir);
   try {
-    const b = (await first.tool('team_create_board', { title: 'Concurrent board' })).structuredContent.board;
+    const b = (await first.tool('team_create_board', { planRequired:false, title: 'Concurrent board' })).structuredContent.board;
     await first.tool('team_create_task', { boardId: b.id, title: 'One claim only' });
     await second.request('ping');
     const args = { boardId: b.id, taskId: 'task-1', expectedRevision: 1, actorId: 'lead', action: 'claim' };

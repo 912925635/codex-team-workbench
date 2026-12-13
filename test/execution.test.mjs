@@ -10,7 +10,7 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'execution-test-'));
   const store = new Store(dir);
   t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
-  const board = dispatch(store, 'team_create_board', { title: 'Isolated execution fixture' }).board;
+  const board = dispatch(store, 'team_create_board', { planRequired:false, title: 'Isolated execution fixture' }).board;
   const call = (name, args = {}) => dispatch(store, name, { boardId: board.id, ...args }).board;
   const create = title => call('team_create_task', { title });
   const request = task => call('team_request_execution', { taskId: task.id, expectedTaskRevision: task.revision });
@@ -101,4 +101,12 @@ test('spawn receipt reuses an already observed native member and preserves origi
  b=f.record(run,'dispatched',{nativeId:id,runtimeRef:'/root/fixture_observed',evidence:'Actual receipt fixture'});
  assert.equal(b.members.filter(m=>m.nativeId===id).length,1);assert.equal(last(b.runs).memberId,'native:'+id);assert.equal(b.tasks[0].ownerId,'native:'+id);
  assert.equal(last(b.runs).scopeSnapshot.description,'Original instructions');assert.equal(b.members.find(m=>m.nativeId===id).runtimeObservation.source,'native-command-hook');
+});
+
+test('a freeform task can be corrected after an unsuccessful run without altering the saved request',t=>{
+  const f=fixture(t), first=f.create('Original title').tasks[0],run=f.request(first).runs[0];
+  f.record(run,'fail');
+  const b=f.call('team_update_task',{taskId:first.id,actorId:'lead',action:'edit',expectedRevision:1,title:'Corrected title'});
+  assert.equal(b.tasks[0].title,'Corrected title');
+  assert.equal(b.runs[0].scopeSnapshot.title,'Original title');
 });

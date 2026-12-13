@@ -313,3 +313,5 @@ small { display: block; font-size: 11px; color: var(--muted); line-height: 1.8; 
 
 #activity-list{max-height:420px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
 #activity-list:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+
+.plan-verbatim{white-space:pre-wrap;overflow-wrap:anywhere}.plan-entry{display:grid;gap:6px;padding:8px 0}.plan-entry button,.plan-scope button{justify-self:start}.plan-scope{min-width:0}.plan-scope textarea{width:100%;box-sizing:border-box}#field-approvedText{min-height:10em}

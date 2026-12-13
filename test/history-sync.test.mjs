@@ -9,7 +9,7 @@ const parentId='00000000-0000-4000-8000-000000000011',childId='00000000-0000-400
 function fixture(t,{bindParent=true,path='/root/fixture_child'}={}) {
   const dir=mkdtempSync(join(tmpdir(),'workbench-identity-fixture-')),store=new Store(dir);
   t.after(()=>{store.close();assert(resolve(dir).startsWith(resolve(tmpdir())+sep));rmSync(dir,{recursive:true,force:true});});
-  const board=store.create('Synthetic identity sync fixture');
+  const board=store.create('Synthetic identity sync fixture',{planRequired:false});
   const call=(name,args={})=>dispatch(store,name,{boardId:board.id,...args});
   if(bindParent)call('team_report_member',{memberId:'lead',name:'Fixture lead',status:'unknown',nativeId:parentId,hostId:'fixture-host',evidence:'Explicit synthetic parent context'});
   call('team_report_member',{memberId:'child',name:'Fixture child',status:'completed',parentId:'lead',runtimeRef:path});

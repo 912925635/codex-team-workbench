@@ -16,8 +16,8 @@ history reads require no lead response.
    another conversation. For a new workbench, establish the originating main
    conversation's exact UUID from its own trusted host context or an exact public
    read. Pass it as `sessionId` to `team_create_board`, with its source/evidence.
-   When preparing work from already agreed decisions, also pass
-   `planRequired:true` so no task can be added before the plan is saved.
+   New boards require a plan by default. Use `planRequired:false` only for an
+   explicitly freeform board without settled requirements.
    When the user requests or confirms automatic visible-text synchronization,
    also pass `automaticHistory:true, confirmed:true`: creation completes binding
    and sync together. If identity is not yet available, the same explicit opt-in
@@ -68,17 +68,23 @@ approved decisions.
    for the first plan; include a source identifying the
    conversation/source file and revision plus `approvalEvidence` that records the
    user's explicit approval.
-   Each decision needs its exact `instruction`, explicit `preserve` and
+   Copy the complete approved wording into `approvedText` verbatim, including
+   boundaries and exceptions. For multiple sources, concatenate approved excerpts
+   in order and identify their versions and locations in `source`. Never reconstruct
+   the source from the proposed tasks. If the wording cannot be recovered, pause
+   the affected work. Each decision needs a verbatim excerpt in `instruction`,
+   explicit `preserve` and
    `forbidden` arrays, `rejected` entries pairing each rejected approach with
    its reason (use empty arrays when none applies), and `acceptance` entries
    with stable criterion IDs and exact observable checks. Set
    `confirmed:true` only when the user has already agreed to this plan or has now
    approved it. Do not ask the user to repeat settled decisions.
 3. Read back the saved plan before creating tasks. Compare every saved decision
-   with the settled source in both directions. If any instruction, exception,
+   and the saved `approvedText` with the settled source in both directions. If any instruction, exception,
    preservation rule, rejection or criterion is missing or changed, amend it
    through a new explicitly approved plan version before scheduling.
-4. Split only after that check. Each plan-linked `team_create_task` needs a
+4. Split only after that check. On creation or scope edits, provide the checked
+   `expectedPlanVersion`. Each plan-linked `team_create_task` needs a
    specific operation in `description`, exact `decisionIds`, and
    `acceptanceScope` mapping each linked decision to the criterion IDs this task
    owns. Do not rewrite those criteria. Split a decision across tasks by assigning
@@ -114,7 +120,9 @@ alone is never a trigger to spawn work.
    current task revision and the user's bounded instructions. Check dependencies.
    For a plan-linked task, read the exact `team_get_request` result and use its
    immutable `scopeSnapshot`; stop if the task version is stale or its approved
-   decisions, assigned criteria or scope are missing.
+   decisions, assigned criteria or scope are missing. For a legacy plan without
+   approvedText, check the designated source directly before dispatch or
+   continuation. Stop if that source is unavailable.
    Spawn only if the run is still `requested`. For an existing dispatched,
    running or reported run, collect/continue that actual worker as supported by
    the host; do not create another worker because a panel message was resent.
@@ -128,8 +136,10 @@ alone is never a trigger to spawn work.
    MCP server/data root, receive boardId/runId and exact parentMemberId, and read
    the frozen request itself. Include the full approved decisions, preserved
    material, forbidden operations, rejected approaches with their reasons,
-   task-local description and assigned criterion
-   IDs in the prompt. The child may write only within that scope. If the prompt
+   scopeSnapshot.ancestors (every upstream task description and instruction),
+   original scopeSnapshot.instructions, inheritedConstraints, task-local description
+   and assigned criterion IDs in the prompt. The full approvedText supplies context,
+   never permission to perform other tasks. The child may write only within that scope. If the prompt
    would omit it or conflict with it, do not spawn.
 4. Only AFTER the host returns, call `team_record_execution` with action
    `dispatched`, its exact returned `runtimeRef`, a descriptive member name and
@@ -149,7 +159,10 @@ alone is never a trigger to spawn work.
    a plan-linked task, pass one `acceptanceChecks` entry per frozen criterion,
    each with its exact decisionId/criterionId, `status:"pass"` and concrete
    evidence, when recording `confirm`. Missing, failed or unsupported checks
-   block completion. Only this step marks the run succeeded and task completed.
+   block completion. Record actual failed checks with status "fail" and evidence.
+   ACCEPTANCE_FAILED on a valid failed review leaves the attempt in acceptanceHistory.
+   Read it back before correcting and rechecking the work. Only a successful
+   confirm marks the run succeeded and task completed.
    A worker report alone leaves it in progress. After all plan criteria pass,
    call `team_finalize_plan` with the evidence summary to accept the plan.
    Synchronize that actual child's visible history using the protocol below before
@@ -445,7 +458,8 @@ explicit confirmation for its exact board root.
 A protocolVersion 3 continuation contains boardId, actionId and nativeId. Call
 `team_get_request` with kind=`host-action` and requestId=actionId, then verify the
 returned UUID equals the request. For a continuation, preserve the original
-execution's frozen `scopeSnapshot`; new continuation instructions cannot widen
+execution's frozen `scopeSnapshot`, including all ancestors and the original
+instructions. Stop on expired requests or superseded plans. New instructions cannot widen
 or rewrite it. Instructions and current revision are stored there. The UI can
 message only the active main chat; it cannot target an arbitrary parent. If this
 chat is not the exact recorded spawning parent, record failed

@@ -10,7 +10,7 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'team-workbench-test-'));
   const store = new Store(dir);
   t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
-  return { dir, store, board: store.create('Test workspace') };
+  return { dir, store, board: store.create('Test workspace',{planRequired:false}) };
 }
 function update(store, board, task, action, extra = {}) {
   return dispatch(store, 'team_update_task', { boardId: board.id, taskId: task.id,

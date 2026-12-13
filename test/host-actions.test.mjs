@@ -4,7 +4,7 @@ import { mkdtempSync,rmSync } from 'node:fs';import {join} from 'node:path';impo
 import {Store}from'../src/store.mjs';import{dispatch}from'../src/tools.mjs';
 import {syncNativeTopology} from '../src/native-topology.mjs';
 const root='00000000-0000-4000-8000-000000000401',child='00000000-0000-4000-8000-000000000402';
-function fixture(t){const dir=mkdtempSync(join(tmpdir(),'workbench-action-'));const s=new Store(dir);t.after(()=>{s.close();rmSync(dir,{recursive:true,force:true});});let b=s.create('Fixture');s.bind(b.id,root,b.revision);s.reportMember(b.id,{memberId:'a',name:'a',nativeId:child,evidence:'Fixture',status:'unknown'});return{s,id:b.id};}
+function fixture(t){const dir=mkdtempSync(join(tmpdir(),'workbench-action-'));const s=new Store(dir);t.after(()=>{s.close();rmSync(dir,{recursive:true,force:true});});let b=s.create('Fixture',{planRequired:false});s.bind(b.id,root,b.revision);s.reportMember(b.id,{memberId:'a',name:'a',nativeId:child,evidence:'Fixture',status:'unknown'});return{s,id:b.id};}
 
 test('direct link acknowledgment is accepted, never visual success, and requires the exact recorded target',t=>{
  const{s,id}=fixture(t);

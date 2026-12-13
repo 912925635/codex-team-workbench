@@ -4,7 +4,9 @@ A local MCP workbench for native Codex collaborators, inspired by DeepSeek Harne
 Tasks, lifecycle observations, exact parent relationships and source-labeled records
 share one conversation panel.
 
-**0.5.9 的工作台先保存已收敛方案，包括保留项、禁止项、被否决做法及原因，再按批准决策和验收点建立任务；每次派发与续接都会保留冻结的原始范围。**
+**0.5.10 新建工作台默认先登记已收敛方案。** 在面板粘贴已确认原文，逐条摘录决定，标注保留项、禁止项、被否决做法及原因，再把验收点分配到任务。派发和续接保留上级任务的范围和附加要求。旧版自由看板可继续使用。
+
+通过 MCP 登记时，`team_set_plan` 需要完整的 `approvedText`。新建或重新关联方案任务时传入已核对的 `expectedPlanVersion`。只需自由看板时，在创建时取消勾选方案要求，或显式传入 `planRequired:false`。
 
 - 画布支持缩放、适应、100% 复位与拖动平移；刷新保留视图。
 - 圆形、方形与菱形区分普通成员、工作流分组和 Hook 来源观察。

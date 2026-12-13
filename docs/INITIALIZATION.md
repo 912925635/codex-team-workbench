@@ -35,7 +35,9 @@ unbound board. Its recorded lead UUID is offered for confirmation. Pending setup
 can be cancelled before a UUID is known; an unavailable reader remains visibly
 pending rather than being reported as enabled.
 
-Title-only legacy tool calls still create manual boards. No new model, agent,
+Title-only board creation now requires a plan before the first task. Use
+`planRequired:false` for an intentionally freeform board. Older boards keep their
+existing mode. This setting is independent of history synchronization. No new model, agent,
 CLI, Hook trust change, private-session scan or data migration is performed by
 initialization. New visible pages still require a real stop and exact public
 parent-chain verification; historical work records are preserved.

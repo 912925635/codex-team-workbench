@@ -1,5 +1,23 @@
 # Validation
 
+## 0.5.10
+
+Windows isolated source checks and public-file review passed. Of 173 tests,
+171 passed and two Linux-only cases were skipped. Tests exercise actual MCP
+stdio and panel handlers, verbatim source matching, three-level inheritance,
+version changes with a pending continuation, missing coverage after request,
+manual and native review failures, and preservation of accepted evidence.
+
+Separate synthetic 0.5.8 and 0.5.9 databases retained their original task and
+work record when opened with 0.5.10. After plan registration, a legacy task
+could not be claimed or completed until remapped. The corrected result and
+original work record survived restart. No production database was used.
+
+These checks do not verify Desktop activation, real model delegation, the
+authenticity of submitted text, or semantic equivalence to the user’s intent.
+
+## 0.5.9
+
 The 0.5.9 Windows isolated-copy run passed the source check and all 167 tests
 (165 passed, two Linux-only checks skipped, zero failures). New plan-fidelity
 coverage verifies approved decision persistence, rejected approaches and their

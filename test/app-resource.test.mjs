@@ -255,11 +255,11 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   const c = fixture(t,{automaticHistory:true}); await initialize(c);
   const discovery = (await c.request('tools/list')).result.tools.find(tool => tool.name === 'team_panel');
   const uri = discovery._meta.ui.resourceUri;
-  assert.equal(uri, 'ui://team-workbench/panel/0.5.9');
+  assert.equal(uri, 'ui://team-workbench/panel/0.5.10');
   const legacy = await resource(c);
   assert.equal(legacy.result.contents[0].uri, 'ui://team-workbench/panel');
   const session = {'openai/session':'fixture-anonymous-panel-session'};
-  const board = (await c.request('tools/call', { name: 'team_create_board', arguments: { title: 'Full resource fixture' }, _meta:session })).result.structuredContent.board;
+  const board = (await c.request('tools/call', { name: 'team_create_board', arguments: { planRequired:false, title: 'Full resource fixture' }, _meta:session })).result.structuredContent.board;
   await c.request('tools/call', { name: 'team_create_task', arguments: { boardId: board.id, title: 'Resource fixture task' } });
   const html = (await c.request('resources/read', { uri })).result.contents[0].text;
   let settle, reject, holdSnapshot=false, releaseSnapshot, failSnapshot=false;
@@ -373,15 +373,22 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   ids['auto-history'].onclick();fieldByName('confirmed').checked=true;await submit();
   assert.equal(ids['auto-history'].textContent,'自动同步对话：待关联');
   await ids['refresh'].onclick();assert.equal(ids['auto-history'].textContent,'自动同步对话：待关联');
-  assert.equal(ids.connection.textContent,'插件协议已连接 · 0.5.9');
-  const current=(await c.request('tools/call',{name:'team_snapshot',arguments:{boardId:created.id}})).result.structuredContent.board;
-  await c.request('tools/call',{name:'team_set_plan',arguments:{boardId:created.id,expectedRevision:current.revision,
-    expectedPlanVersion:0,title:'Confirmed UI plan',source:'Current conversation fixture',
-    approvalEvidence:'User approved the exact fixture decisions.',confirmed:true,
-    decisions:[{id:'D1',instruction:'Preserve the approved paragraphs exactly.',preserve:['Paragraph 1 stays verbatim.'],
-      forbidden:['Do not rewrite the whole section.'],
-      rejected:[{approach:'Rewrite the whole section.',reason:'The approved change applies only to paragraph 1.'}],
-      acceptance:[{id:'C1',text:'The diff confirms paragraph 1 is unchanged.'}]}]}});
+  assert.equal(ids.connection.textContent,'插件协议已连接 · 0.5.10');
+  const clickButton=(container,label)=>walk(ids[container]).find(n=>n.tagName==='button'&&n.textContent===label).onclick();
+  clickButton('plan-content','登记已收敛方案');
+  fieldByName('source').value='Current conversation fixture';
+  fieldByName('approvedText').value='Preserve the approved paragraphs exactly.';
+  fieldByName('approvalEvidence').value='User approved the exact fixture decisions.';
+  fieldByName('d1instruction').value=fieldByName('approvedText').value;
+  clickButton('editor-fields','＋ 保留项');
+  fieldByName('d1preserve0text').value='Paragraph 1 stays verbatim.';
+  clickButton('editor-fields','＋ 否决记录');
+  fieldByName('d1rejected0approach').value='Rewrite the whole section.';
+  fieldByName('d1rejected0reason').value='The approved change applies only to paragraph 1.';
+  fieldByName('d1acceptance0text').value='The diff confirms paragraph 1 is unchanged.';
+  fieldByName('confirmed').checked=true;
+  await submit();
+  assert.equal(ids.editor.open,false,ids['form-error'].textContent);
   await ids.refresh.onclick();
   assert(ids['plan-content'].textContent.includes('Paragraph 1 stays verbatim.'));
   assert(ids['plan-content'].textContent.includes('The approved change applies only to paragraph 1.'));
@@ -393,5 +400,32 @@ test('the actual resources/read HTML boots through ui/initialize and tools/call 
   assert.deepEqual(planned.tasks[0].decisionIds,['D1']);
   assert.deepEqual(planned.tasks[0].acceptanceScope,[{decisionId:'D1',criterionIds:['C1']}]);
   assert(ids['plan-content'].textContent.includes('task-1'));
+  openTask('Preserve paragraph one');
+  await clickDetail('由协调者领取');
+  await clickDetail('逐项验收');
+  fieldByName('acceptanceStatus0').value='fail';
+  fieldByName('acceptanceEvidence0').value='Paragraph one changed unexpectedly.';
+  fieldByName('confirmed').checked=true;
+  await submit();
+  assert(ids['form-error'].textContent.includes('已保存'));
+  fieldByName('acceptanceStatus0').value='pass';
+  fieldByName('acceptanceEvidence0').value='Reverted paragraph one and verified the diff.';
+  await submit();
+  assert.equal(ids.editor.open,false,ids['form-error'].textContent);
+  openTask('Preserve paragraph one');
+  assert(ids['detail-body'].textContent.includes('Paragraph one changed unexpectedly.'));
+  ids['close-detail'].onclick();
+  clickButton('plan-content','验收整个方案');
+  fieldByName('evidence').value='Verified complete diff.';
+  fieldByName('confirmed').checked=true;
+  await submit();
+  assert(ids['plan-status'].textContent.includes('已验收'),ids['form-error'].textContent);
+  clickButton('plan-content','修订方案');
+  assert.equal(fieldByName('d1rejected0reason').value,'The approved change applies only to paragraph 1.');
+  fieldByName('approvalEvidence').value='Second approval';
+  fieldByName('changeSummary').value='Clarified preservation requirement';
+  fieldByName('confirmed').checked=true;
+  await submit();
+  assert(ids['plan-status'].textContent.includes('v2'),ids['form-error'].textContent);
   assert.equal(methods.filter(m=>m==='ui/message').length,1,'Creation and initialization never send an implicit main-chat message');
 });

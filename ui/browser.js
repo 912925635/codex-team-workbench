@@ -320,6 +320,7 @@
         const section = el('details', 'activity browse-execution');
         section.append(el('summary', '', `${run.taskId} · ${this.runNames[run.status]} · ${time(run.createdAt)}`), el('p', 'muted', `${run.id}\n运行引用：${run.runtimeRef ?? '未登记'}`));
         if (run.originBinding) section.append(el('p','notice',`历史执行原来源：${run.originBinding.sessionId}`));
+        if (run.scopeSnapshot?.description) section.append(el('h4','','派发时的任务范围'),el('p','browse-result',run.scopeSnapshot.description));
         if (run.instructions) section.append(el('h4','','初始分派指令（请求时保存）'), el('p','browse-result',run.instructions));
         if (run.result) section.append(el('h4','','回传结果（执行回执，非完整转录）'), el('p', 'browse-result', run.result));
         if (run.artifacts?.length) section.append(el('p', 'muted', `产物：${run.artifacts.join('、')}`));
@@ -397,7 +398,7 @@
         try {
           const receipt=await this.bridge.call('team_request_host_action',{boardId:page.boardId,memberId:node.id,kind:'resume',instructions:text,expectedNativeId:current.nativeId});
           action=receipt.action;
-          await this.bridge.messageLead(`Team Workbench: continue only this exact pending continuation. Read team_get_request(kind=host-action, requestId=actionId) and carry forward its frozen scopeSnapshot from the original execution. The approved decisions, preserve/forbidden rules, rejected approaches with their reasons, and acceptance criteria remain authoritative; continuation instructions are supplemental. If the new request conflicts with or expands that scope, stop and report it. Verify the actual spawning parent and live original agent, record fresh capability before/after the supported operation, and persist the actual host-action receipt. Follow the Skill; never use direct app-server input or spawn a substitute. Request: ${JSON.stringify({protocolVersion:3,boardId:page.boardId,actionId:action.id,nativeId:action.nativeId})}`);
+          await this.bridge.messageLead(`Team Workbench: continue only this exact pending continuation. Read team_get_request(kind=host-action, requestId=actionId) and carry forward its frozen scopeSnapshot from the original execution. The original instructions, ancestor task restrictions, approved decisions, preserve/forbidden rules, rejected approaches with their reasons, and acceptance criteria remain authoritative; continuation instructions are supplemental. If the new request conflicts with or expands that scope, stop and report it. Verify the actual spawning parent and live original agent, record fresh capability before/after the supported operation, and persist the actual host-action receipt. Follow the Skill; never use direct app-server input or spawn a substitute. Request: ${JSON.stringify({protocolVersion:3,boardId:page.boardId,actionId:action.id,nativeId:action.nativeId})}`);
           if(this.active===selection && $('node-detail').open)body.append(el('p','muted','已请求主代理续接；请等待实际执行回执。'));
         }catch(err){
           const message=String(err?.message || '宿主续接请求发送失败');

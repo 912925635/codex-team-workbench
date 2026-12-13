@@ -4,7 +4,12 @@ A task assignment is stored responsibility, not a model launch. An authorized
 panel execution request is relayed to the current lead through advertised host
 messaging. The MCP process does not invoke a model or create an app-server.
 
-1. Read the exact board and requested execution; honor dependencies and revisions.
+1. Read the pending request through team_get_request before dispatch. Use
+   scopeSnapshot.approvedText and inheritedConstraints as context. Preserve
+   ancestors, task description and original instructions as limits. Only the
+   assigned decision and criterion IDs grant scope. Stop if they conflict.
+   Legacy plans may lack approvedText. Verify those against the designated
+   source before proceeding. Do not reconstruct an original from task titles.
 2. The actual lead invokes its supported native collaboration spawn tool once.
 3. Only after the real tool result, record the exact runtime reference and dispatch
    receipt with team_record_execution. A path is not a native thread UUID.

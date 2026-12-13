@@ -8,7 +8,7 @@ import { dispatch } from '../src/tools.mjs';
 
 const full = '00000000-0000-4000-8000-000000009002';
 function fixture(t, legacy = false) {
-  const dir = mkdtempSync(join(tmpdir(), 'workbench-binding-repair-')), store = new Store(dir), board = store.create('Binding fixture');
+  const dir = mkdtempSync(join(tmpdir(), 'workbench-binding-repair-')), store = new Store(dir), board = store.create('Binding fixture',{planRequired:false});
   if (legacy) store.transact(board.id, b => { b.rootSessionId = '12345678'; b.members[0].nativeId = '12345678'; });
   t.after(() => { store.close(); assert(resolve(dir).startsWith(resolve(tmpdir()) + sep)); rmSync(dir, { recursive: true, force: true }); });
   const bind = extra => dispatch(store, 'team_bind_session', { boardId: board.id, sessionId: full, expectedRevision: store.read(board.id).revision, ...extra });
